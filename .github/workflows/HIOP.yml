@@ -48,14 +48,25 @@ jobs:
     - name: Checkout 本仓库（仅需本 workflow）
       uses: actions/checkout@v4
 
-    - name: 初始化编译环境（teasiu README 依赖表, 22.04 移除已下线的 python2.7）
+    - name: 初始化编译环境（teasiu README 依赖表 + 19.07 老树必需的 Python2）
       run: |
+        set -e
         sudo -E apt-get -qq update
         sudo -E apt-get -y install build-essential asciidoc binutils bzip2 gawk gettext \
           git libncurses5-dev libz-dev patch python3 unzip zlib1g-dev subversion flex \
           git-core gcc-multilib p7zip p7zip-full msmtp libssl-dev texinfo libglib2.0-dev \
           xmlto qemu-utils upx libelf-dev autoconf automake libtool autopoint \
           device-tree-compiler g++-multilib antlr3 gperf wget curl swig rsync
+        # 19.07 老树 prereq-check 硬性要求 "Python 2.x"(22.04 官方源已无 python2;
+        # deadsnakes ppa 提供 python2.7, 与官方 CI 一致的社区标准解法)
+        sudo -E add-apt-repository -y ppa:deadsnakes/ppa
+        sudo -E apt-get -qq update
+        sudo -E apt-get -y install python2.7 python2.7-dev
+        # python2 符号链接: prereq 脚本探测 `python`, 22.04 默认无该命令
+        sudo ln -sf /usr/bin/python2.7 /usr/local/bin/python
+        sudo ln -sf /usr/bin/python2.7 /usr/local/bin/python2
+        python --version 2>&1 || true
+        python2.7 --version
         sudo timedatectl set-timezone "Asia/Shanghai"
         echo " CPUs: $(nproc) | free: $(df -h / | tail -1 | awk '{print $4}')"
 
