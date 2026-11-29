@@ -226,6 +226,9 @@ const provider = {
 					down: c.dr || 0,
 					downTxt: txt(c.dr || 0),
 					dur: c.on || 0,
+					rssi: c.rs || 0,
+					brand: c.bd || '',
+					via: c.pd || '',
 					node: c.n || 'ZTE mesh'
 				});
 			});

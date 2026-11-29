@@ -71,6 +71,7 @@ PROBE_TIMEOUT = 2.5          # 敲门超时（秒）
 PROBE_TTL = 600              # 候选否定结果缓存（秒），避免反复骚扰非中兴设备
 STALE_FAILS = 3              # 连续失败 N 轮且不在拓扑 → 移除
 TOPO_RETRY = 300             # 拓扑兜底补拉间隔（秒）
+LANINFO_EVERY = 6            # 大包(RSSI/品牌)每 N 轮拉一次; 包体大(0.1-0.4MB), RSSI 变化慢
 
 
 class Node:
@@ -125,6 +126,31 @@ class Node:
         s = self.get('/?_type=vueData&_tag=vue_topo_data&Action=GetALLAP&_=%d' % ts)
         d = json.loads(s)
         return d.get('apData') or {}
+
+    def laninfo(self):
+        """大包: OBJ_LAN_INFO_ID 每设备一实例, 含 Rssi/Brand/Model/Mesh 父节点等
+        (vue_client_data 没有的字段)。包体大(0.1~0.4MB), 由调用方低频轮询。"""
+        x = self.get('/?_type=vueData&_tag=localnet_lan_info_lua')
+        seg = re.search(r'<OBJ_LAN_INFO_ID>(.*?)</OBJ_LAN_INFO_ID>', x, re.S)
+        out = {}
+        if not seg:
+            return out
+        for ins in re.findall(r'<Instance>(.*?)</Instance>', seg.group(1), re.S):
+            d = dict(re.findall(r'<ParaName>([^<]+)</ParaName>'
+                                r'<ParaValue>([^<]*)</ParaValue>', ins))
+            mac = (d.get('MACAddress') or '').lower()
+            if not mac:
+                continue
+            try:
+                rssi = int(float(d.get('Rssi') or 0))
+            except ValueError:
+                rssi = 0
+            out[mac] = {
+                'rs': rssi if rssi < 0 else 0,   # 仅取负值, 非法/未知归 0
+                'bd': xml_unescape(d.get('Brand') or ''),
+                'pd': xml_unescape(d.get('ParentDeviceName') or ''),
+            }
+        return out
 
 
 def probe_zxslc(ip):
@@ -313,18 +339,25 @@ def parse_num(s):
         return None
 
 
-def collect(conf, topo_fallback_ts=[0]):
+def collect(conf, cycle=0, lan_cache=None, topo_fallback_ts=[0]):
     """跑一轮采集，返回 (cur, ok_any, ap, ok_map)。"""
     cur = {'ts': int(time.time()), 'c': {}, 'n': {}}
     ok_any = False
     ap = {}
     ok_map = {}
+    if lan_cache is None:
+        lan_cache = {}
+    want_lan = (cycle % LANINFO_EVERY == 0)
     for nd in conf['nodes']:
         try:
             if not nd.login(conf['password']):
                 continue
             ok_any = True
             ok_map[nd.ip] = True
+            if want_lan or nd.ip not in lan_cache:
+                li = nd.laninfo()
+                if li:
+                    lan_cache[nd.ip] = li
             for d in nd.clients():
                 ip = d.get('IPAddress', '')
                 ifc = d.get('Interface', '')
@@ -342,6 +375,10 @@ def collect(conf, topo_fallback_ts=[0]):
                         'on': parse_num(d.get('OnlineDuration')),
                         'lc': xml_unescape(d.get('LastConnection', '')),
                     }
+                    li = (lan_cache.get(nd.ip) or {}).get(
+                        d.get('MACAddress', '').lower())
+                    if li:
+                        cur['c'][ip].update(li)  # rs/bd/pd
             if nd.topo:
                 t = nd.topology()
                 if t:
@@ -458,6 +495,8 @@ def _log(msg):
 
 def main():
     once = '--once' in sys.argv
+    cycle = 0
+    lan_cache = {}
     last = {'ts': 0, 'c': {}, 'n': {}}
     conf_mtime = object()  # 强制首轮加载
     conf = None
@@ -479,7 +518,7 @@ def main():
                 _log('总开关关闭（LuCI → 系统 → ZTE Mesh 无线），待机中')
                 warned = True
         elif conf and conf['password'] and conf['nodes']:
-            cur, ok_any, ap, ok_map = collect(conf)
+            cur, ok_any, ap, ok_map = collect(conf, cycle, lan_cache)
             for nd in conf['nodes']:
                 if ok_map.get(nd.ip):
                     fails[nd.ip] = 0
@@ -514,6 +553,7 @@ def main():
 
         if once:
             return 0 if (conf and conf['password']) else 1
+        cycle += 1
         time.sleep(conf['interval'] if conf else 30)
     return 0
 
