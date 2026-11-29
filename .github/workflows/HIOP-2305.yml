@@ -1,0 +1,246 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 bcyyt
+
+#CI项目
+name: HIOP-2305
+
+#CI计划
+# 华为海思机顶盒线·新 rootfs 变体（EC6108V9 / Hi3798MV100，armv7 32 位）
+# 与 HIOP(19.07 保底线)互补: 本线用官方 OpenWrt 23.05.x 源码编 armvirt/32
+# rootfs——现代 LuCI/插件生态(可装 argon/kucat 主题), 内核仍由海思 fastboot
+# 启动 SDK 4.4(此类盒子固定搭配, rootfs 与内核解耦)。产物 root.ext4.gz,
+# 刷法与 19.07 线一致: 海纳思 backup 分区 recoverbackup / TTL 刷第 9 分区。
+# 与 V大源线(WRT-CORE)完全独立, zte-mesh 等 QCB 线组件不进入本线。
+# iptv-auth 编入: 同 HIOP 线, 从 bcyyt gitee OTA 仓注入 armv7 预编译 ipk。
+# 不定时编译: 仅手动触发 + 本文件自身变更时触发, 无 schedule。
+on:
+  workflow_dispatch:
+    inputs:
+      TEST:
+        description: '仅输出配置文件(defconfig 后 diffstat), 不编译固件。'
+        default: false
+        required: false
+        type: boolean
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/HIOP.yml'
+
+#CI权限
+permissions: write-all
+
+#CI任务
+jobs:
+  build:
+    name: 6108V9-openwrt2305-armvirt32
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    env:
+      # OpenWrt 23.05 支持到 24.04, 但 22.04 与 HIOP 线保持一致便于对照
+      OWR_BRANCH: openwrt-23.05
+      BCYYT_RAW: https://gitee.com/bcyyt/my-openwrt/raw/main/packages
+      DEBIAN_FRONTEND: noninteractive
+
+    steps:
+    - name: Checkout 本仓库（仅需本 workflow）
+      uses: actions/checkout@v4
+
+    - name: 初始化编译环境（teasiu README 依赖表 + 19.07 老树必需的 Python2）
+      run: |
+        set -e
+        sudo -E apt-get -qq update
+        sudo -E apt-get -y install build-essential asciidoc binutils bzip2 gawk gettext \
+          git libncurses5-dev libz-dev patch python3 unzip zlib1g-dev subversion flex \
+          git-core gcc-multilib p7zip p7zip-full msmtp libssl-dev texinfo libglib2.0-dev \
+          xmlto qemu-utils upx libelf-dev autoconf automake libtool autopoint \
+          device-tree-compiler g++-multilib antlr3 gperf wget curl swig rsync
+        sudo timedatectl set-timezone "Asia/Shanghai"
+        # 23.05 构建系统用 python3, 无需 19.07 线的 python2/deadsnakes 步骤
+        python3 --version
+        echo " CPUs: $(nproc) | free: $(df -h / | tail -1 | awk '{print $4}')"
+
+    - name: 释放磁盘空间（runner 仅 21G, hi-op 树+构建约 12G, 先清预置大件）
+      run: |
+        sudo -E apt-get -y remove --purge azure* ghc* zulu* llvm* firefox google* dotnet* powershell* mongodb* 2>/dev/null || true
+        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL 2>/dev/null || true
+        sudo docker image prune -af 2>/dev/null || true
+        df -h / | tail -1
+
+    - name: 克隆 OpenWrt 23.05 源码（官方仓库, 深度1）
+      run: |
+        git clone --depth 1 --branch "$OWR_BRANCH" https://github.com/openwrt/openwrt.git hiop
+        cd hiop
+        git log -1 --format="openwrt %h %ci %s"
+        grep -m1 "VERSION_NUMBER.*:=" include/version.mk
+
+    - name: 注入 iptv-auth（OTA 仓预编译 ipk, 与 QCB 线同源；版本跟随 version.json）
+      run: |
+        set -e
+        VER=$(curl -fsSL --retry 3 --connect-timeout 15 "$BCYYT_RAW/iptv-auth/version.json" | jq -r '.version')
+        [ -n "$VER" ] || VER="2.3.80-r13"
+        # 容错: version.json 指向新版但 armv7 ipk 未传时回退历史版本(QCB 线同款逻辑)
+        ok() { curl -fsIL --retry 3 --connect-timeout 10 "$BCYYT_RAW/iptv-auth/iptv-auth_${1}_armv7.ipk" >/dev/null 2>&1; }
+        if ! ok "$VER"; then
+          echo "iptv-auth $VER armv7 ipk missing, falling back..."
+          for FB in $(curl -fsSL --retry 3 "$BCYYT_RAW/iptv-auth/version.json" | jq -r '.changelogs[].version' 2>/dev/null) 2.3.80-r13 2.3.80-r5; do
+            ok "$FB" && VER="$FB" && break
+          done
+        fi
+        echo "iptv-auth version: $VER"
+        # 下载 ipk 并解出 data.tar.gz(静态注入: 预编译文件原样入 rootfs)
+        curl -fsSL --retry 3 --connect-timeout 20 "$BCYYT_RAW/iptv-auth/iptv-auth_${VER}_armv7.ipk" -o /tmp/iptv-auth.ipk
+        mkdir -p hiop/package/bcyyt/iptv-auth/root
+        mkdir -p /tmp/ipkx
+        tar -C /tmp/ipkx -xzf /tmp/iptv-auth.ipk
+        cp /tmp/ipkx/data.tar.gz /tmp/data.tar.gz
+        tar -C hiop/package/bcyyt/iptv-auth/root -xzf /tmp/data.tar.gz
+        rm -f hiop/package/bcyyt/iptv-auth/root/control 2>/dev/null
+        du -sh hiop/package/bcyyt/iptv-auth/root
+        # ipk conffiles 列表: 在 control.tar.gz 内(外层只有三个成员)
+        CF=$(tar -xzOf /tmp/ipkx/control.tar.gz ./conffiles 2>/dev/null || true)
+        [ -z "$CF" ] && CF="/etc/config/iptv-auth"$'\n'"/etc/config/stbsniffer"$'\n'"/etc/sysctl.d/15-iptv-auth.conf"
+        echo "=== conffiles ==="; printf '%s\n' "$CF"
+        {
+          echo 'include $(TOPDIR)/rules.mk'
+          echo 'PKG_NAME:=iptv-auth'
+          echo "PKG_VERSION:=$VER"
+          echo 'PKGARCH:=all'
+          echo 'include $(INCLUDE_DIR)/package.mk'
+          echo 'define Package/iptv-auth'
+          echo '  SECTION:=luci'
+          echo '  CATEGORY:=LuCI'
+          echo '  TITLE:=IPTV auth + M3U/EPG + rtp2httpd + STB sniffer'
+          echo '  URL:=https://gitee.com/bcyyt/my-openwrt'
+          echo '  DEPENDS:=+luci-base +luci-compat +python3 +ca-bundle'
+          echo '  PKGARCH:=all'
+          echo 'endef'
+          echo 'define Package/iptv-auth/conffiles'
+          printf '%s\n' "$CF"
+          echo 'endef'
+          echo 'define Build/Prepare'
+          echo '  mkdir -p $(PKG_BUILD_DIR)'
+          echo '  $(CP) ./root/* $(PKG_BUILD_DIR)/ 2>/dev/null || true'
+          echo 'endef'
+          echo 'define Build/Compile'
+          echo 'endef'
+          echo 'define Package/iptv-auth/install'
+          echo '  $(CP) ./root/* $(1)/'
+          echo 'endef'
+          echo '$(eval $(call BuildPackage,iptv-auth))'
+        } > hiop/package/bcyyt/iptv-auth/Makefile
+        echo "=== Makefile 生成 ==="
+        cat hiop/package/bcyyt/iptv-auth/Makefile | head -8
+
+    - name: 配置（armvirt/32 rootfs；编入 iptv-auth 及其依赖 + 常用件）
+      run: |
+        cd hiop
+        cat > .config <<'CFGEOF'
+        CONFIG_TARGET_armvirt=y
+        CONFIG_TARGET_armvirt_32=y
+        CONFIG_TARGET_armvirt_32_Default=y
+        # rootfs 仅 ext4(海思盒子固定刷 ext4 rootfs)
+        CONFIG_TARGET_ROOTFS_EXT4FS=y
+        # ext4 rootfs 以 .gz 形态输出(海纳思 recoverbackup 认这个)
+        CONFIG_TARGET_IMAGES_GZIP=y
+        # iptv-auth + 依赖链
+        CONFIG_PACKAGE_iptv-auth=y
+        CONFIG_PACKAGE_python3=y
+        CONFIG_PACKAGE_ca-bundle=y
+        # LuCI 基础 + 中文
+        CONFIG_PACKAGE_luci=y
+        CONFIG_PACKAGE_luci-base=y
+        CONFIG_PACKAGE_luci-compat=y
+        CONFIG_PACKAGE_luci-mod-admin-full=y
+        CONFIG_PACKAGE_luci-mod-network=y
+        CONFIG_PACKAGE_luci-mod-status=y
+        CONFIG_PACKAGE_luci-mod-system=y
+        CONFIG_PACKAGE_luci-app-firewall=y
+        CONFIG_PACKAGE_luci-app-opkg=y
+        CONFIG_LUCI_LANG_zh_Hans=y
+        # 主题
+        CONFIG_PACKAGE_luci-theme-bootstrap=y
+        # 网络必备
+        CONFIG_PACKAGE_luci-app-upnp=y
+        CONFIG_PACKAGE_nlbwmon=y
+        # 文件传输/容器管理常用三件
+        CONFIG_PACKAGE_luci-app-samba4=y
+        CONFIG_PACKAGE_curl=y
+        CONFIG_PACKAGE_htop=y
+        CFGEOF
+        grep -E "^CONFIG_TARGET_armvirt" .config
+
+    - name: 更新 feeds
+      run: |
+        cd hiop
+        ./scripts/feeds update -a
+        ./scripts/feeds install -a
+        # 自编包随 package/ 目录自动可见, defconfig 收录 iptv-auth
+        make defconfig
+        # 依赖链整体校验(23.05: python3 已并含 python3-base)
+        MISS=0
+        for PKG in iptv-auth python3 ca-bundle luci-base luci-compat; do
+          grep -q "^CONFIG_PACKAGE_${PKG}=y" .config || { echo "FATAL: 依赖 $PKG 未收录"; MISS=1; }
+        done
+        grep -E "^CONFIG_PACKAGE_(iptv-auth|python3|ca-bundle|luci-base|luci-compat)=y" .config
+        [ "$MISS" = "0" ] || { echo "=== 依赖收录失败, 中止 ==="; exit 1; }
+
+    - name: 仅测试配置（TEST=true 时到此为止）
+      if: ${{ inputs.TEST }}
+      run: |
+        cd hiop
+        echo "=== defconfig 补全后包数 ==="
+        grep -c "=y" .config
+
+    - name: 编译（首次失败自动单线程重跑取完整日志）
+      if: ${{ !inputs.TEST }}
+      run: |
+        cd hiop
+        make -j$(nproc) || make -j1 V=s
+        echo "=== 产物 ==="
+        ls -lh bin/targets/armvirt/32/ | grep -E "ext4|manifest"
+        echo "=== iptv-auth 落盘确认 ==="
+        grep -i "iptv-auth" bin/targets/armvirt/32/*.manifest
+
+    - name: 收集固件
+      if: ${{ !inputs.TEST }}
+      run: |
+        cd hiop/bin/targets/armvirt/32
+        mkdir -p "${GITHUB_WORKSPACE}/out"
+        OWR_VER=$(grep -m1 "VERSION_NUMBER" include/version.mk 2>/dev/null || true)
+        cp *root.ext4.gz "${GITHUB_WORKSPACE}/out/hiop2305-6108V9-rootfs-$(date +%Y.%m.%d).ext4.gz"
+        cp *.manifest "${GITHUB_WORKSPACE}/out/" 2>/dev/null || true
+        md5sum "${GITHUB_WORKSPACE}"/out/* > "${GITHUB_WORKSPACE}/out/md5sum"
+        ls -lh "${GITHUB_WORKSPACE}/out/"
+
+    - name: 生成 release 标签
+      if: ${{ !inputs.TEST }}
+      id: tag
+      run: |
+        echo "release_tag=HIOP2305-6108V9-$(date +%Y.%m.%d-%H%M)" >> "$GITHUB_OUTPUT"
+        {
+          echo "## OpenWrt 23.05 6108V9 固件（新 rootfs 变体）"
+          echo ""
+          echo "- 适用: 华为 EC6108V9 (Hi3798MV100, 32 位)"
+          echo "- 源码: openwrt/openwrt @ $(cd hiop && git log -1 --format=%h) ($OWR_BRANCH)"
+          echo "- 基底: OpenWrt 23.05.x armvirt/32（内核仍为海思 SDK 4.4, rootfs 与内核解耦）"
+          echo "- 内置: iptv-auth $(cd hiop && grep -m1 'PKG_VERSION' package/bcyyt/iptv-auth/Makefile | cut -d= -f2)（OTA 仓预编译注入）"
+          echo ""
+          echo "### 刷入"
+          echo '1. 海纳思系统下: mount /dev/mmcblk0p8 /media 后把 root.ext4.gz'
+          echo '   改名 backup-32.gz 放入, sync 后执行 recoverbackup'
+          echo '2. 或 gunzip 解压后 TTL/HiTool 刷入第 9 分区'
+          echo ""
+          echo ""
+          echo "> zte-mesh/QCB 线组件不在本线（独立源码树）; 19.07 保底线见 HIOP workflow 的 release"
+        } > release.txt
+
+    - name: 上传固件到 Release
+      if: ${{ !inputs.TEST }}
+      uses: softprops/action-gh-release@v1
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      with:
+        tag_name: ${{ steps.tag.outputs.release_tag }}
+        body_path: release.txt
+        files: |
+          out/*
