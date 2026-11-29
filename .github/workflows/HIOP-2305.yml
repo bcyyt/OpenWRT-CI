@@ -32,7 +32,7 @@ permissions: write-all
 #CI任务
 jobs:
   build:
-    name: 6108V9-openwrt2305-armvirt32
+    name: 6108V9-openwrt2305-armsr-armv7
     runs-on: ubuntu-22.04
     timeout-minutes: 360
     env:
@@ -100,44 +100,39 @@ jobs:
         CF=$(tar -xzOf /tmp/ipkx/control.tar.gz ./conffiles 2>/dev/null || true)
         [ -z "$CF" ] && CF="/etc/config/iptv-auth"$'\n'"/etc/config/stbsniffer"$'\n'"/etc/sysctl.d/15-iptv-auth.conf"
         echo "=== conffiles ==="; printf '%s\n' "$CF"
+        # 关键: make 的 recipe 行必须 TAB 开头(上一版用空格导致
+        # Makefile:28 missing separator), install 直接从 ./root 拷贝,
+        # 不再经 PKG_BUILD_DIR 中转
         {
-          echo 'include $(TOPDIR)/rules.mk'
-          echo 'PKG_NAME:=iptv-auth'
-          echo "PKG_VERSION:=$VER"
-          echo 'PKGARCH:=all'
-          echo 'include $(INCLUDE_DIR)/package.mk'
-          echo 'define Package/iptv-auth'
-          echo '  SECTION:=luci'
-          echo '  CATEGORY:=LuCI'
-          echo '  TITLE:=IPTV auth + M3U/EPG + rtp2httpd + STB sniffer'
-          echo '  URL:=https://gitee.com/bcyyt/my-openwrt'
-          echo '  DEPENDS:=+luci-base +luci-compat +python3 +ca-bundle'
-          echo '  PKGARCH:=all'
-          echo 'endef'
-          echo 'define Package/iptv-auth/conffiles'
+          printf '%s\n' 'include $(TOPDIR)/rules.mk' ''
+          printf '%s\n' 'PKG_NAME:=iptv-auth' "PKG_VERSION:=$VER" 'PKG_RELEASE:=1' 'PKGARCH:=all' ''
+          printf '%s\n' 'include $(INCLUDE_DIR)/package.mk' ''
+          printf '%s\n' 'define Package/iptv-auth' \
+            '  SECTION:=luci' '  CATEGORY:=LuCI' \
+            '  TITLE:=IPTV auth + M3U/EPG + rtp2httpd + STB sniffer' \
+            '  URL:=https://gitee.com/bcyyt/my-openwrt' \
+            '  DEPENDS:=+luci-base +luci-compat +python3 +ca-bundle' \
+            '  PKGARCH:=all' 'endef' ''
+          printf '%s\n' 'define Package/iptv-auth/conffiles'
           printf '%s\n' "$CF"
-          echo 'endef'
-          echo 'define Build/Prepare'
-          echo '  mkdir -p $(PKG_BUILD_DIR)'
-          echo '  $(CP) ./root/* $(PKG_BUILD_DIR)/ 2>/dev/null || true'
-          echo 'endef'
-          echo 'define Build/Compile'
-          echo 'endef'
-          echo 'define Package/iptv-auth/install'
-          echo '  $(CP) ./root/* $(1)/'
-          echo 'endef'
-          echo '$(eval $(call BuildPackage,iptv-auth))'
+          printf '%s\n' 'endef' ''
+          printf '%s\n' 'define Build/Compile' 'endef' ''
+          printf '%s\n' 'define Package/iptv-auth/install'
+          printf '\t%s\n' '$(CP) ./root/* $(1)/'
+          printf '%s\n' 'endef' ''
+          printf '%s\n' '$(eval $(call BuildPackage,iptv-auth))'
         } > hiop/package/bcyyt/iptv-auth/Makefile
         echo "=== Makefile 生成 ==="
         cat hiop/package/bcyyt/iptv-auth/Makefile | head -8
 
-    - name: 配置（armvirt/32 rootfs；编入 iptv-auth 及其依赖 + 常用件）
+    - name: 配置（armsr/armv7 rootfs；编入 iptv-auth 及其依赖 + 常用件）
       run: |
         cd hiop
+        # 23.05 起 armvirt 目标已更名为 armsr(ARM SystemReady), 子目标 armv7
+        # (上一版写 armvirt 是无效符号, defconfig 静默丢弃后落到默认 ath79/mips)
         cat > .config <<'CFGEOF'
-        CONFIG_TARGET_armvirt=y
-        CONFIG_TARGET_armvirt_32=y
-        CONFIG_TARGET_armvirt_32_Default=y
+        CONFIG_TARGET_armsr=y
+        CONFIG_TARGET_armsr_armv7=y
         # rootfs 仅 ext4(海思盒子固定刷 ext4 rootfs)
         CONFIG_TARGET_ROOTFS_EXT4FS=y
         # ext4 rootfs 以 .gz 形态输出(海纳思 recoverbackup 认这个)
@@ -150,7 +145,6 @@ jobs:
         CONFIG_PACKAGE_luci=y
         CONFIG_PACKAGE_luci-base=y
         CONFIG_PACKAGE_luci-compat=y
-        CONFIG_PACKAGE_luci-mod-admin-full=y
         CONFIG_PACKAGE_luci-mod-network=y
         CONFIG_PACKAGE_luci-mod-status=y
         CONFIG_PACKAGE_luci-mod-system=y
@@ -167,7 +161,7 @@ jobs:
         CONFIG_PACKAGE_curl=y
         CONFIG_PACKAGE_htop=y
         CFGEOF
-        grep -E "^CONFIG_TARGET_armvirt" .config
+        grep -E "^CONFIG_TARGET_armsr" .config
 
     - name: 更新 feeds
       run: |
@@ -176,6 +170,8 @@ jobs:
         ./scripts/feeds install -a
         # 自编包随 package/ 目录自动可见, defconfig 收录 iptv-auth
         make defconfig
+        # target 生效校验: defconfig 后 armsr/armv7 必须仍在(防无效符号静默丢弃)
+        grep -q "^CONFIG_TARGET_armsr_armv7=y" .config || { echo "FATAL: armsr_armv7 目标未生效"; exit 1; }
         # 依赖链整体校验(23.05: python3 已并含 python3-base)
         MISS=0
         for PKG in iptv-auth python3 ca-bundle luci-base luci-compat; do
@@ -197,17 +193,21 @@ jobs:
         cd hiop
         make -j$(nproc) || make -j1 V=s
         echo "=== 产物 ==="
-        ls -lh bin/targets/armvirt/32/ | grep -E "ext4|manifest"
+        ls -lh bin/targets/armsr/armv7/ | grep -E "rootfs|manifest" || ls -lh bin/targets/armsr/armv7/
         echo "=== iptv-auth 落盘确认 ==="
-        grep -i "iptv-auth" bin/targets/armvirt/32/*.manifest
+        grep -i "iptv-auth" bin/targets/armsr/armv7/*.manifest
 
     - name: 收集固件
       if: ${{ !inputs.TEST }}
       run: |
-        cd hiop/bin/targets/armvirt/32
+        cd hiop/bin/targets/armsr/armv7
         mkdir -p "${GITHUB_WORKSPACE}/out"
-        OWR_VER=$(grep -m1 "VERSION_NUMBER" include/version.mk 2>/dev/null || true)
-        cp *root.ext4.gz "${GITHUB_WORKSPACE}/out/hiop2305-6108V9-rootfs-$(date +%Y.%m.%d).ext4.gz"
+        # armsr 产物名 *-ext4-rootfs.img.gz; 兜底匹配 root.ext4.gz
+        IMG=$(ls *ext4-rootfs*.img.gz 2>/dev/null | head -1)
+        [ -n "$IMG" ] || IMG=$(ls *root.ext4.gz 2>/dev/null | head -1)
+        [ -n "$IMG" ] || { echo "FATAL: 未找到 rootfs 产物"; ls -lh; exit 1; }
+        echo "rootfs 产物: $IMG"
+        cp "$IMG" "${GITHUB_WORKSPACE}/out/hiop2305-6108V9-rootfs-$(date +%Y.%m.%d).img.gz"
         cp *.manifest "${GITHUB_WORKSPACE}/out/" 2>/dev/null || true
         md5sum "${GITHUB_WORKSPACE}"/out/* > "${GITHUB_WORKSPACE}/out/md5sum"
         ls -lh "${GITHUB_WORKSPACE}/out/"
@@ -222,7 +222,7 @@ jobs:
           echo ""
           echo "- 适用: 华为 EC6108V9 (Hi3798MV100, 32 位)"
           echo "- 源码: openwrt/openwrt @ $(cd hiop && git log -1 --format=%h) ($OWR_BRANCH)"
-          echo "- 基底: OpenWrt 23.05.x armvirt/32（内核仍为海思 SDK 4.4, rootfs 与内核解耦）"
+          echo "- 基底: OpenWrt 23.05.x armsr/armv7（原 armvirt 更名; 内核仍为海思 SDK 4.4, rootfs 与内核解耦）"
           echo "- 内置: iptv-auth $(cd hiop && grep -m1 'PKG_VERSION' package/bcyyt/iptv-auth/Makefile | cut -d= -f2)（OTA 仓预编译注入）"
           echo ""
           echo "### 刷入"
