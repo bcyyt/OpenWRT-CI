@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 VIKINGYFY
+
+#CI项目
+name: QCB-FWX
+
+#CI计划
+on:
+  #不定时编译（试验线）: 仅手动触发 + 注入件/配置/自身变更时触发;
+  #稳定后如需每日编译再挪 QCB-CARBON 同款 cron 档
+  push:
+    branches: main
+    paths:
+      - 'Scripts/FWX.sh'
+      - 'Config/IPQ95XX-FWX.txt'
+      - '.github/workflows/QCB-FWX.yml'
+      - '.github/workflows/WRT-CORE.yml'
+  #手动编译
+  workflow_dispatch:
+    inputs:
+      PACKAGE:
+        description: '手动调整插件包，多个请用\n符号隔开。'
+        required: false
+        type: string
+      TEST:
+        description: '仅输出配置文件，不编译固件。'
+        default: false
+        required: false
+        type: boolean
+
+#CI权限
+permissions: write-all
+
+#CI任务
+jobs:
+  config:
+    name: ${{matrix.CONFIG}}
+    strategy:
+      fail-fast: false
+      matrix:
+        #FWX 移植试验线（2026-11-30 建）: fanchmwrt 企业防火墙全家桶移植进
+        #VIKINGYFY owrt IPQ95XX（SBE1V1K, kernel 6.18）——fwx 内核过滤引擎 +
+        #SFE 软件快速路径 + fwxd 守护 + 19 件 luci-app-fwx-*（应用过滤/MAC
+        #过滤/上网记录/家长控制/独立命名空间仪表盘等）+ fanchmwrt 主题。
+        #移植分析结论（2026-11-30）:
+        # - fullconenat 两件不移植（owrt 树 986-sonic-fullcone 已有原生 fullcone）
+        # - 952 SFE 内核补丁改 955 入 hack-6.18（避开 owrt 自有 952 多注册者
+        #   补丁; 两者同文件不同函数机制独立共存）
+        # - SFE dpi_compat 默认开（fanchmwrt 默认准确优先档）, 拦截流永不加速,
+        #   加速流逐包回调记账——统计准确性与 PPE L1/L2 无冲突
+        # - 唯一云端: fwxd 应用特征库 api.openappfilter.com（可防火墙封禁）
+        CONFIG: [IPQ95XX-FWX]
+        SOURCE: [VIKINGYFY/immortalwrt]
+        BRANCH: [owrt]
+
+    #调用公用编译核心WRT-CORE.yml
+    uses: ./.github/workflows/WRT-CORE.yml
+    with:
+      #编译配置
+      WRT_CONFIG: ${{matrix.CONFIG}}
+      #默认主题（Settings.sh 会写 luci-theme-fanchmwrt=y 并替换 luci 集合的
+      #bootstrap 主题依赖; 主题包由 FWX.sh 注入）
+      WRT_THEME: fanchmwrt
+      #默认主机名
+      WRT_NAME: OWRT
+      #默认WIFI名称
+      WRT_SSID: OWRT
+      #默认WIFI密码
+      WRT_WORD: 12345678
+      #默认地址
+      WRT_IP: 192.168.10.1
+      #默认密码，仅作提示，修改无用
+      WRT_PW: 无
+      #源码链接
+      WRT_REPO: https://github.com/${{matrix.SOURCE}}.git
+      #源码分支
+      WRT_BRANCH: ${{matrix.BRANCH}}
+      #源码名称
+      WRT_SOURCE: ${{matrix.SOURCE}}
+      #插件调整
+      WRT_PACKAGE: ${{inputs.PACKAGE}}
+      #仅输出配置文件
+      WRT_TEST: ${{inputs.TEST || false}}
+      #FWX 全家桶注入开关（WRT-CORE 新增可选输入, 默认 false 不影响其他线）
+      WRT_FWX: true

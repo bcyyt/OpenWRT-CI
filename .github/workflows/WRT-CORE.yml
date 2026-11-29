@@ -44,6 +44,12 @@ on:
         required: false
         default: false
         type: boolean
+      #FWX 全家桶注入开关（QCB-FWX 线, 2026-11-30）: 可选输入默认 false,
+      #未传即跳过 FWX.sh, 其他调用线零影响
+      WRT_FWX:
+        required: false
+        default: false
+        type: boolean
 
 env:
   GITHUB_TOKEN: ${{secrets.GITHUB_TOKEN}}
@@ -59,6 +65,7 @@ env:
   WRT_SOURCE: ${{inputs.WRT_SOURCE}}
   WRT_PACKAGE: ${{inputs.WRT_PACKAGE}}
   WRT_TEST: ${{inputs.WRT_TEST}}
+  WRT_FWX: ${{inputs.WRT_FWX}}
 
 jobs:
   core:
@@ -187,6 +194,13 @@ jobs:
           $GITHUB_WORKSPACE/Scripts/Packages.sh
           $GITHUB_WORKSPACE/Scripts/Handles.sh
           $GITHUB_WORKSPACE/.github/scripts/prepare-i2c-tools.sh
+
+          #===FWX 全家桶注入（QCB-FWX 线专用, 2026-11-30）: fanchmwrt 防火墙
+          #套件移植 fwx/fwxd/SFE + 19 件 luci-app-fwx-* + 955 内核补丁;
+          #其他线 WRT_FWX=false 完全跳过===
+          if [ "$WRT_FWX" = "true" ]; then
+            $GITHUB_WORKSPACE/Scripts/FWX.sh
+          fi
 
       - name: Custom Settings
         run: |
