@@ -314,7 +314,7 @@
 .sm-topo{position:relative;background:#fff;border:1px solid var(--sm-g100);border-radius:14px;padding:18px;overflow:hidden}
 .sm-topo-svg{position:absolute;left:0;top:0;width:100%;height:100%;z-index:1;pointer-events:none}
 .sm-t-grid{position:relative;z-index:2;display:grid;grid-template-columns:215px minmax(200px,1fr) 275px;gap:26px;align-items:center;min-height:150px}
-.sm-zteb{display:inline-block;margin-left:5px;padding:0 5px;border-radius:6px;font-size:9px;font-weight:500;line-height:1.5;color:#0891b2;background:rgba(6,182,212,.12);border:1px solid rgba(6,182,212,.25);vertical-align:middle;white-space:nowrap;max-width:150px;overflow:hidden;text-overflow:ellipsis}
+.sm-zteb{display:inline-block;margin-left:5px;padding:0 5px;border-radius:6px;font-size:9px;font-weight:500;line-height:1.5;color:#0891b2;background:rgba(6,182,212,.12);border:1px solid rgba(6,182,212,.25);vertical-align:middle;white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis}
 .sm-zteb.node{color:#7c3aed;background:rgba(139,92,246,.10);border-color:rgba(139,92,246,.25)}
 .sm-cnm{max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sm-tnode{background:#fff;border:1px solid #E3E5DD;border-radius:12px;box-shadow:0 2px 8px rgba(40,50,30,.06);padding:12px 14px;position:relative;z-index:2}
@@ -982,10 +982,12 @@ function sm_zteLoad(){
     if(el&&el.rows.length&&window.sm_last)sm_clients(window.sm_last);
   }).catch(function(){});
 }
+function sm_zteRate(v){v=v||0;var m=v/1e6;if(m>=1)return(m<10?m.toFixed(1):Math.round(m))+'Mbps';var k=v/1e3;return k<1?'0Kbps':(k<10?k.toFixed(1):Math.round(k))+'Kbps'}
 function sm_zteBadge(ip){
   var n=sm_zte.n&&sm_zte.n[ip],c=sm_zte.c&&sm_zte.c[ip];
   if(n)return '<span class="sm-zteb node" title="中兴 mesh 节点 · '+(n.r||'')+' · 固件 '+(n.sv||'')+'">ZTE mesh '+(n.r||'')+' · '+sm_esc(n.m||'')+'</span>';
-  if(c)return '<span class="sm-zteb" title="接入 '+sm_esc(c.n||'')+'（中兴 mesh）">'+sm_esc(c.b||'mesh')+' · '+sm_esc(c.n||'')+'</span>';
+  if(c){var rt=' ↓'+sm_zteRate(c.dr)+' ↑'+sm_zteRate(c.ur);
+    return '<span class="sm-zteb" title="接入 '+sm_esc(c.n||'')+'（中兴 mesh）'+rt+'">'+sm_esc(c.b||'mesh')+' · '+sm_esc(c.n||'')+(((c.ur||0)+(c.dr||0))>0?rt:'')+'</span>';}
   return '';
 }
 

@@ -196,6 +196,41 @@ const provider = {
 		return [].concat.apply([], lists.filter(Boolean));
 	}),
 	neighbors: () => fs.read('/proc/net/arp'),
+	/* ZTE mesh Wi-Fi clients via the zte-wifi daemon (the same zte-mesh
+	   plugin as the Argon line): it logs into every ZTE mesh node with the
+	   ZXSLC web protocol, polls each radio's clients and publishes them
+	   through /cgi-bin/zteinfo. The daemon also feeds the mesh topology,
+	   auto-discovers nodes and rate-limits itself on login failures. */
+	zte: () => fetch('/cgi-bin/zteinfo', { cache: 'no-store' })
+		.then((r) => (r && r.ok) ? r.json() : null)
+		.then((d) => {
+			if (!d || d.disabled)
+				return null;
+			const txt = (v) => v >= 1e6 ? (v / 1e6).toFixed(1) + 'Mbps'
+				: v >= 1e3 ? (v < 1e4 ? (v / 1e3).toFixed(1) : Math.round(v / 1e3)) + 'Kbps'
+				: '0Kbps';
+			const bands = { '5G': '5 GHz', '2.4G': '2.4 GHz' };
+			const rows = [];
+			Object.keys(d.c || {}).forEach((ip) => {
+				const c = d.c[ip] || {};
+				const mac = String(c.mac || '').toLowerCase();
+				if (!mac)
+					return;
+				rows.push({
+					mac: mac,
+					ip: ip,
+					name: c.m || '',
+					band: bands[c.b] || c.b || 'Wi-Fi',
+					up: c.ur || 0,
+					upTxt: txt(c.ur || 0),
+					down: c.dr || 0,
+					downTxt: txt(c.dr || 0),
+					dur: c.on || 0,
+					node: c.n || 'ZTE mesh'
+				});
+			});
+			return rows.length ? rows : null;
+		}).catch(() => null),
 	deviceTraffic: () => traffic.read(document.querySelector('.cb-app')?.dataset.trafficSource === 'nftables' ? 'nftables' : 'nlbwmon'),
 	conntrack: () => Promise.all([
 		fs.read('/proc/sys/net/netfilter/nf_conntrack_count'),

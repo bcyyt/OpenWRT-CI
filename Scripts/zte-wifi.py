@@ -60,7 +60,10 @@ CONF_JSON = '/etc/zte-wifi.conf'  # 旧版 JSON（UCI 无密码时回退）
 OUT = '/tmp/zte-wifi.json'
 UA = {'User-Agent': 'Mozilla/5.0'}
 TIMEOUT = 6
-DEFAULT_BANDS = {'wlan2': '2.4G', 'wlan4': '5G'}
+# 实证频段映射(2026-11-29 双机型): SR7115/SR6211/AX5400系 wlan2=2.4G、
+# wlan4=5G; SR6211 低配 mesh 主 SSID 走 wlan0=2.4G(海康摄像头/电视类
+# 2.4G 设备实挂)。未列出的接口名原样透传, 便于发现新机型时排查。
+DEFAULT_BANDS = {'wlan0': '2.4G', 'wlan2': '2.4G', 'wlan4': '5G'}
 
 # v4 自动发现参数
 SCAN_PER_CYCLE = 10          # 引导期每轮最多探测候选数

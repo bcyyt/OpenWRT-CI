@@ -221,11 +221,10 @@ case "$WRT_CONFIG" in
         else
                 echo "CONFIG_PACKAGE_luci-app-adash=y" >> ./.config
         fi
-        # zte-wifi（2026-11-28 双线拆分）：仅 Carbon 线（QCB-CARBON）不编入——SBE1V1K
-        # 实机已卸载 zte mesh 并同步剥离；MTK/argon/vantage 线维持原状编入
-        if [ "$WRT_THEME" != "carbon" ]; then
-                echo "CONFIG_PACKAGE_zte-wifi=y" >> ./.config
-        fi
+        # zte-wifi（2026-11-29 Carbon 线回归）：Carbon 仪表盘客户端列表已接入
+        # zteinfo 徽章层（节点名/频段/实时速率/在线时长，menu-carbon.js 数据源），
+        # 全主题线统一编入；argon 线 adash 徽章同源
+        echo "CONFIG_PACKAGE_zte-wifi=y" >> ./.config
         # 2026-11-18: daed 全面接管代理，openclash 移出固件（运行时也可 apk del）
         ;;
   MEDIATEK-S20P-*)
@@ -246,10 +245,8 @@ case "$WRT_CONFIG" in
         elif [[ "$WRT_THEME" = "argon" || "$WRT_THEME" = "carbon" ]]; then
                 echo "CONFIG_PACKAGE_luci-app-adash=y" >> ./.config
         fi
-        # zte-wifi（2026-11-28 双线拆分）：argon 线还原编入，仅 Carbon 线不编入
-        if [ "$WRT_THEME" != "carbon" ]; then
-                echo "CONFIG_PACKAGE_zte-wifi=y" >> ./.config
-        fi
+        # zte-wifi（2026-11-29 Carbon 线回归）：全主题线统一编入（见 IPQ95XX 块注释）
+        echo "CONFIG_PACKAGE_zte-wifi=y" >> ./.config
         #设备定义剥无线包：ath12k 固件 blob + 校准数据。
         #DEVICE_PACKAGES 是镜像级依赖，config 负选项拦不住，必须改 .mk；
         #保留风扇/LED/RTL8261 万兆 PHY 四件套

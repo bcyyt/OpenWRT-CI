@@ -44,7 +44,8 @@ jobs:
         #IPQ95XX 全量线 + IPQ95XX-WIFI-NO 纯有线线（SBE1V1K 专用，无线栈全剥离）
         #Carbon 主题线（QCB-CARBON，2026-11-28 由 QCB-ARGON 拆分而来）：界面=Carbon
         #dashboard(PPE 第四环/CPU 3h-24h 曲线/IPv6 修复徽章层)；adash 减配为 CGI+cron
-        #数据后端，页面已裁撤；zte mesh 已剥离。Argon 原线(QCB-ARGON)独立保留
+        #数据后端，页面已裁撤；zte mesh 2026-11-29 回归（Carbon 客户端列表接入
+        #zteinfo 徽章：节点名/频段/实时速率/在线时长）。Argon 原线(QCB-ARGON)独立保留
         CONFIG: [IPQ95XX, IPQ95XX-WIFI-NO]
         SOURCE: [VIKINGYFY/immortalwrt]
         BRANCH: [owrt]
