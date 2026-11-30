@@ -9,6 +9,13 @@
 #移植内容（源分析结论 2026-11-30）:
 #  package/fcm/{fwx,fwxd,libfwx_common,shortcut-fe,luci-theme-fanchmwrt}   → ./package/fcm/
 #  fanchmwrt-packages 仓 19 个 luci-app-fwx-*                              → ./package/
+#  target/linux/generic/hack-6.12/950-fwx-nf-conn-struct-user-hook.patch → hack-6.18/954-*
+#    (首轮实测教训 2026-11-30: fwx_main.c 报 'struct nf_conn has no member named
+#     fwx_data' —— fanchmwrt 还有第二个自研内核补丁漏移植。内容: ① nf_conntrack.h
+#     定义 struct nf_fwx_data 并插入 struct nf_conn ② 新文件 nf_fwx_user.h
+#     (fwx_user_ops 注册接口) ③ nf_conntrack_core.c 三处(ops 实现/alloc 初始化/
+#     destroy 调 nf_fwx_user_conn_del) ④ nf_conntrack_standalone.c 三处。
+#     fwx.ko 与 sfe_cm.c(dpi_compat 检查 ct->fwx_data.app_id) 都依赖它)
 #  target/linux/generic/hack-6.12/952-net-netfilter-shortcut-fe-hook.patch → hack-6.18/955-*
 #    (内核补丁三件事: ① net/dev.c athrs_fast_nat_recv 收包快路径钩子
 #     ② skbuff.h fast_forwarded 标记位 ③ net/Kconfig CONFIG_SHORTCUT_FE
@@ -22,11 +29,10 @@
 #  LuCI 页面冲突, 19 应用可全量编入
 #
 #已知风险观察点（按 CI 日志定位后在此追加适配）:
-#  R1 952 补丁打 6.18 的 fuzz（离线已做一处确定性处置: 删除 skbuff.h 注释
-#     typo hunk——上游 patch 第二 hunk 把注释改成反引号开头的废行, 对功能
-#     无意义但它是独立失败点, 直接删除减少失败面）
-#  R2 shortcut-fe.ko 6.12→6.18 API 漂移（sfe_cm/sfe_ipv4/sfe_ipv6 8659 行,
-#     未用 nf_ct_ext 等高危接口, fwx.ko 有版本守卫走新 API, 整体风险低）
+#  R1 [已解除 2026-11-30 首轮] 952→955 补丁打 6.18 通过（内核 prepare 存活远超窗口）
+#  R2 [已解除 2026-11-30 首轮] shortcut-fe.ko 6.18 编译未报错
+#  R4 [首轮实测修复 2026-11-30] 950→954 补丁补移植（fwx_data 漏带）,
+#     待本轮验证 nf_conntrack.h/standalone.c 在 6.18 的 hunk fuzz
 #  R3 fwxd 用户态依赖 libmosquitto/libsqlite3/rpcd-mod-iwinfo 均在官方 feed
 
 FWX_BRANCH="fanchmwrt-25.12.6"
@@ -98,6 +104,17 @@ PYEOF
 chmod 0644 "$DST_PATCH"
 echo "SFE 内核补丁 → $DST_PATCH"
 
+#4.2) fwx_data 内核补丁 950 → hack-6.18/954（首轮实测漏带, 见头部 R4 注释;
+#     编号 954 排在 955 前, fwx_data 结构先于 SFE 补丁就位; 两补丁同改
+#     nf_conntrack_core.c 但函数区不同——954 改 include/ops/alloc/destroy,
+#     955 改 nf_ct_delete, 串行应用靠上下文锚点+fuzz 匹配）
+SRC_PATCH2="$FWX_TMP/target/linux/generic/hack-6.12/950-fwx-nf-conn-struct-user-hook.patch"
+[ -f "$SRC_PATCH2" ] || { echo "FATAL: 950 fwx 内核补丁缺失（上游改名？）"; exit 1; }
+DST_PATCH2="./target/linux/generic/hack-6.18/954-fwx-nf-conn-struct-user-hook.patch"
+cp -a "$SRC_PATCH2" "$DST_PATCH2"
+chmod 0644 "$DST_PATCH2"
+echo "fwx_data 内核补丁 → $DST_PATCH2"
+
 #5) 19 个 luci-app-fwx-*（fanchmwrt-packages 仓, luci.mk 绝对路径引用, 放 package/ 根即可）
 rm -rf /tmp/fcm-apps
 git clone --depth 1 --single-branch "https://github.com/fanchmwrt/fanchmwrt-packages.git" /tmp/fcm-apps || { echo "FATAL: fanchmwrt-packages 克隆失败"; exit 1; }
@@ -120,6 +137,7 @@ for PKG in fwx fwxd libfwx_common shortcut-fe luci-theme-fanchmwrt; do
         [ -f "./package/fcm/$PKG/Makefile" ] || { echo "FATAL: package/fcm/$PKG 未落盘"; CHECK_FAIL=1; }
 done
 [ -f "$DST_PATCH" ] || { echo "FATAL: 955 内核补丁未落盘"; CHECK_FAIL=1; }
+[ -f "$DST_PATCH2" ] || { echo "FATAL: 954 内核补丁未落盘"; CHECK_FAIL=1; }
 [ -f "./package/luci-app-fwx-appfilter/Makefile" ] || { echo "FATAL: luci-app-fwx-appfilter 未落盘"; CHECK_FAIL=1; }
 [ "$APP_COUNT" -ge 19 ] || CHECK_FAIL=1
 
@@ -141,5 +159,6 @@ fi
 echo "=== FWX 全家桶注入完成 ==="
 echo "  fcm 内核/用户态件: fwx kmod + fwxd + libfwx_common + shortcut-fe(SFE) + fanchmwrt 主题"
 echo "  LuCI 应用: $APP_COUNT 件（防火墙/应用过滤/MAC过滤/上网记录/家长控制/仪表盘/加速开关等）"
-echo "  内核补丁: hack-6.18/955（SFE 收包钩子 + CONFIG_SHORTCUT_FE + 独立 destroy 通知链）"
+echo "  内核补丁: hack-6.18/954（nf_fwx_data 字段 + fwx_user_ops 注册接口）
+            hack-6.18/955（SFE 收包钩子 + CONFIG_SHORTCUT_FE + 独立 destroy 通知链）"
 echo "  源版本: fanchmwrt@$FWX_HASH + fanchmwrt-packages@$FWX_APPS_HASH"
