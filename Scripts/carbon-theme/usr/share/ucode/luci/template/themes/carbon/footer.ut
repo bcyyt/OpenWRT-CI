@@ -9,6 +9,10 @@
         let mc_ver = trim(readfile('/usr/share/carbon/version') ?? 'dev') ?? 'dev';
         mc_ver = replace(mc_ver, /[^0-9A-Za-z_-]/g, '');
         const mc_name = 'menu-carbon-' + mc_ver;
+        /* bb_mv: carbon-bcyyt.js 文件 mtime 追加进缓存键(实机教训 2026-11-30:
+         * mc_ver 只随 version 文件变, 改 JS 后 URL 不变 → 浏览器永用旧 JS) */
+        const bb_stat = stat('/www/luci-static/resources/carbon-bcyyt.js');
+        const bb_mv = (bb_stat != null) ? bb_stat.mtime : mc_ver;
         const mc_path = '/www/luci-static/resources/' + mc_name + '.js';
         if (stat(mc_path) == null)
                 writefile(mc_path, readfile('/www/luci-static/resources/menu-carbon.js'));
@@ -34,7 +38,7 @@
                         </main>
                 </div>
                 <script>L.require('{{ mc_name }}')</script>
-                <script src="/luci-static/resources/carbon-bcyyt.js?v={{ mc_ver }}"></script> <!-- bcyyt badges: PPE环/明细 + CPU 3h-24h 曲线 + IPv6 完整显示 -->
+                <script src="/luci-static/resources/carbon-bcyyt.js?v={{ mc_ver }}-{{ bb_mv }}"></script> <!-- bcyyt badges: PPE环/明细 + CPU 3h-24h 曲线 + IPv6 完整显示 -->
         {% endif %}
         </body>
 </html>
