@@ -18,6 +18,7 @@
 	var dbg = 0;
 	var timer = null;
 	var fmtOk = null;
+		var lastFan = null;
 
 	function esc(s) {
 		return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -134,9 +135,41 @@
 			if (q.host && q.host.c) rows.push(['Host 表占用', q.host.a + ' / ' + q.host.c + ' (' + Math.round(q.host.a / q.host.c * 100) + '%)']);
 			if (q.nh && q.nh.c) rows.push(['下一跳表占用', q.nh.a + ' / ' + q.nh.c + ' (' + Math.round(q.nh.a / q.nh.c * 100) + '%)']);
 			box.innerHTML = rows.map(function (r) {
-				return '<li class="cb-kv-help" style="list-style:none" title="' + esc(r[0]) + '"><span>' + esc(r[0]) + '</span><span class="cb-mono">' + esc(r[1]) + '</span></li>';
+				return '<li class="cb-kv-help" style="list-style:none" title="' + esc(r[0]) + '"><span>' + esc(r[0]) + '</span><span>' + esc(r[1]) + '</span></li>';
 			}).join('');
 		}
+		renderFanRow(kv);
+	}
+
+	/* 风扇转速行: 插在最后一个温度行下(v4.52; 数据 adash system.fan_rpm,
+	 * SBE1V1K 为 hwmon14 pwmfan fan1_input; 无风扇/读数无效时隐藏行) */
+	var fanLi = null;
+	function renderFanRow(kv) {
+		if (!kv) return;
+		if (!lastFan || lastFan <= 0 || lastFan > 20000) {
+			if (fanLi) { fanLi.remove(); fanLi = null; }
+			return;
+		}
+		/* 每轮重校准位置: 温度行由 Carbon 核心异步渲染, 首次可能尚未出现;
+		 * anchor=最后一个温度行(值匹配 °C/℃ 或标签含 温度/Temp), fanLi 紧随其后,
+		 * 位置不对(DOM move)或未挂载时重插, 无温度行则附列表末尾 */
+		var lis = kv.querySelectorAll('li'), anchor = null;
+		for (var i = 0; i < lis.length; i++) {
+			if (lis[i].id === 'cb-fan-kv') continue;
+			var sp = lis[i].querySelectorAll('span');
+			var val = sp.length ? sp[sp.length - 1].textContent : '';
+			var lab = sp.length ? sp[0].textContent : '';
+			if (/^\s*\d+(\.\d+)?\s*(°C|℃)/.test(val) || /温度|Temp/i.test(lab)) anchor = lis[i];
+		}
+		if (!fanLi) {
+			fanLi = document.createElement('li');
+			fanLi.id = 'cb-fan-kv';
+			fanLi.className = 'cb-kv-help';
+			fanLi.style.cssText = 'list-style:none';
+		}
+		if (anchor) { if (fanLi.previousElementSibling !== anchor) anchor.insertAdjacentElement('afterend', fanLi); }
+		else if (!fanLi.isConnected) kv.appendChild(fanLi);
+		fanLi.innerHTML = '<span>风扇转速</span><span>' + lastFan + ' RPM</span>';
 	}
 
 	var kvObserver = null;
@@ -152,7 +185,10 @@
 	function refresh() {
 		fetch('/cgi-bin/adash', { cache: 'no-store' })
 			.then(function (r) { return r.json(); })
-			.then(function (d) { fmtOk = renderPpe(d && d.ppe ? d.ppe : null); })
+			.then(function (d) {
+					lastFan = (d && d.system && d.system.fan_rpm) ? +d.system.fan_rpm : null;
+					fmtOk = renderPpe(d && d.ppe ? d.ppe : null);
+				})
 			.catch(function () { });
 	}
 
