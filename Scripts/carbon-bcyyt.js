@@ -193,7 +193,7 @@
 	}
 
 	/* ═══════════ ③ CPU 历史曲线弹层 ═══════════ */
-	var histCache = null, histTs = 0, curRange = 3;
+	var histCache = null, histTs = 0, curRange = 1;
 
 	function fetchHist() {
 		if (histCache && Date.now() - histTs < 60000)
@@ -306,6 +306,7 @@ svg.innerHTML = s;
 			'<div class="cb-cpu-head"><div class="cb-cpu-title">CPU 使用率</div>' +
 			'<button class="cb-cpu-x" aria-label="关闭">✕</button></div>' +
 			'<div class="cb-cpu-tabs">' +
+			'<button class="cb-cpu-tab" data-r="1">1 小时</button>' +
 			'<button class="cb-cpu-tab" data-r="3">3 小时</button>' +
 			'<button class="cb-cpu-tab" data-r="24">24 小时</button></div>' +
 			'<svg class="cb-cpu-svg" id="cb-cpu-svg"><text x="50%" y="50%" text-anchor="middle" font-size="12" opacity=".5">加载中…</text></svg>' +
@@ -323,7 +324,8 @@ svg.innerHTML = s;
 		syncTabs();
 		fetchHist().then(function (pts) {
 			if (!document.getElementById('cb-cpu-modal')) return;
-			if (curRange === 3) pts = pts.slice(-180);
+			/* 档位(小时)×60=采样点(1点/分钟): 1h=60 · 3h=180 · 24h=1440 全量 */
+			pts = pts.slice(-(curRange * 60));
 			drawChart(document.getElementById('cb-cpu-svg'), pts);
 		}).catch(function () {
 			var svg = document.getElementById('cb-cpu-svg');
