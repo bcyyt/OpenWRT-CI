@@ -204,7 +204,53 @@
 		}
 		s += '<text x="' + padX + '" y="12" font-size="10" fill="rgba(128,128,128,.8)">100%</text>';
 		s += '<text x="' + padX + '" y="' + y(50).toFixed(1) + '" dy="-4" font-size="10" fill="rgba(128,128,128,.8)">50%</text>';
-		svg.innerHTML = s;
+		                /* 悬停交互: 捕获层 + 十字线/圆点/提示组 (v3.1)
+                 * 捕获层随每次重绘重建 → 事件监听器随元素销毁, 3h/24h 切换不残留 */
+                s += '<rect id="cb-hv-catch" x="' + padX + '" y="' + padT + '" width="' + (W - 2 * padX) + '" height="' + (H - padT - padB) + '" fill="transparent" style="cursor:crosshair"/>' +
+                        '<g id="cb-cpu-hover" style="display:none" pointer-events="none">' +
+                        '<line id="cb-hv-line" x1="0" x2="0" y1="' + padT + '" y2="' + (H - padB) + '" stroke="rgba(128,128,128,.45)" stroke-dasharray="2,3"/>' +
+                        '<circle id="cb-hv-dot" r="3.5" fill="var(--cb-accent,#0a84ff)" stroke="var(--cb-card,#fff)" stroke-width="1.5"/>' +
+                        '<g id="cb-hv-tip"><rect width="76" height="34" rx="7" ry="7" fill="rgba(15,23,42,.9)"/>' +
+                        '<text id="cb-hv-t" x="38" y="14" text-anchor="middle" font-size="11" fill="rgba(255,255,255,.75)"></text>' +
+                        '<text id="cb-hv-c" x="38" y="28" text-anchor="middle" font-size="12" font-weight="600" fill="#7dd3fc"></text></g></g>';
+svg.innerHTML = s;
+                /* 悬停: 移动到哪个位置就显示该位置的时间与占用率 (鼠标/触摸通用) */
+                var hov = svg.querySelector('#cb-cpu-hover');
+                if (hov) {
+                        var hvLine = hov.querySelector('#cb-hv-line'),
+                                hvDot = hov.querySelector('#cb-hv-dot'),
+                                hvTip = hov.querySelector('#cb-hv-tip'),
+                                hvT = hov.querySelector('#cb-hv-t'),
+                                hvC = hov.querySelector('#cb-hv-c'),
+                                hvLast = -1;
+                        var hvShow = function (clientX) {
+                                var r = svg.getBoundingClientRect();
+                                var i = Math.round((clientX - r.left - padX) / (W - 2 * padX) * (N - 1));
+                                i = Math.max(0, Math.min(N - 1, i));
+                                if (i === hvLast) return;
+                                hvLast = i;
+                                var px = x(i), py = y(+pts[i].c || 0);
+                                hov.style.display = '';
+                                hvLine.setAttribute('x1', px.toFixed(1));
+                                hvLine.setAttribute('x2', px.toFixed(1));
+                                hvDot.setAttribute('cx', px.toFixed(1));
+                                hvDot.setAttribute('cy', py.toFixed(1));
+                                /* 提示框跟随光标, 靠边翻转入画内 */
+                                var tw = 76, tx = Math.max(padX, Math.min(W - padX - tw, px - tw / 2));
+                                var ty = Math.max(2, py - 44);
+                                hvTip.setAttribute('transform', 'translate(' + tx.toFixed(1) + ',' + ty.toFixed(1) + ')');
+                                hvT.textContent = hm(pts[i].t);
+                                hvC.textContent = (+pts[i].c || 0) + '%';
+                        };
+                        var hvHide = function () { hov.style.display = 'none'; hvLast = -1; };
+                        var catchEl = svg.querySelector('#cb-hv-catch');
+                        if (catchEl) {
+                                catchEl.addEventListener('pointermove', function (e) { hvShow(e.clientX); });
+                                catchEl.addEventListener('pointerdown', function (e) { hvShow(e.clientX); });
+                                catchEl.addEventListener('pointerleave', hvHide);
+                        }
+                }
+
 		/* 统计小卡 */
 		var last = +pts[N - 1].c || 0;
 		var st = document.getElementById('cb-cpu-stats');
