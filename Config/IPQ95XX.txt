@@ -27,3 +27,8 @@ CONFIG_PACKAGE_kmod-sched-core=y
 # CMA 256MB（ath12k 三颗 QCN9274 各需 ~28MB 连续内存，无 CMA 则 probe 报
 # qmi dma allocation failed → 无线全灭）。此为内核层配置，由 Settings.sh 注入
 # target/linux/qualcommbe/config-6.* 分片实现（raw 键写这里会被 defconfig 丢弃）。
+
+#──honk（dae 团队 Rust 重写版 eBPF 透明代理 + doona 面板）：Carbon 线编入（2026-12-01）──
+# unstably 薄层预编译包；内核 6.12+/BTF 已满足（GENERAL.txt）；与 daed 互斥运行不互斥安装
+CONFIG_PACKAGE_honk=y
+CONFIG_PACKAGE_doona=y
