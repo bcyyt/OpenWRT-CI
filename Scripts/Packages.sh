@@ -109,18 +109,6 @@ if [[ "$WRT_CONFIG" == MEDIATEK-S20P-* || "$WRT_CONFIG" == MEDIATEK-WIFI-* || "$
         echo "daede main(2026.11.21+滚动, IPQ95XX 扩展) + golang1.27 applied"
 fi
 
-#===honk（dae 团队 Rust 重写版 eBPF 透明代理，内嵌 doona 面板）：Carbon 线编入（2026-12-01）===
-# unstably 薄层 feed：仅打包 Glassyiris/honk 官方预编译产物（tag+SHA256 锁定）与管理 glue，
-# 零 Rust 编译（构建机无 cargo/zig/bpf-linker 工具链，daeuniverse/qiusimons 源码编译方案排除）；
-# 内核要求 6.12+（V大树 qualcommbe 6.18 满足），依赖内核 BTF（GENERAL.txt 已开
-# CONFIG_KERNEL_DEBUG_INFO_BTF=y）。注意：honk 与 daed 抢占流量接管，同时只跑一个；
-# 编入不删 daed，切换由实机手动操作（服务页停 daed 启 honk）。
-if [ "$WRT_THEME" = "carbon" ]; then
-        git clone -q --depth=1 https://github.com/unstably/openwrt-honk-for-aarch64.git ./package/openwrt-honk
-        rm -rf ./package/openwrt-honk/.git
-        echo "honk (official prebuilt thin feed) + doona UI injected for carbon line"
-fi
-
 UPDATE_PACKAGE "diskmanager" "4IceG/luci-app-mini-diskmanager" "main"
 UPDATE_PACKAGE "easytier" "EasyTier/luci-app-easytier" "main"
 UPDATE_PACKAGE "lucky" "gdy666/luci-app-lucky" "main"
