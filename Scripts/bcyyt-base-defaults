@@ -1,26 +1,13 @@
 #!/bin/sh
 # bcyyt-base: 首启固化（2026-12-01 实机验证状态同步）
-# 1) LuCI 仅内网 80——防御性摘除任何 2000 监听（iptv-auth r14+ 用自身独立静态实例接管 2000，
-#    不经主 uhttpd、不进 LuCI）
+# 唯一职责: LuCI 仅内网 80——防御性摘除任何 2000 监听（iptv-auth r14+ 用自身独立静态实例
+# 接管 2000，不经主 uhttpd、不进 LuCI）。
+# 注意: 端口放行全部手动管理（LuCI 防火墙页），固件不自动添加任何放行规则。
 if uci -q get uhttpd.main.listen_http 2>/dev/null | grep -q 2000; then
 	uci -q delete uhttpd.main.listen_http
 	uci -q add_list uhttpd.main.listen_http='0.0.0.0:80'
 	uci -q add_list uhttpd.main.listen_http='[::]:80'
 	uci -q commit uhttpd
-fi
-
-# 2) IPTV 外网端口放行（23234 直播 / 554 回看）——仅 IPv4；按名幂等，已存在则跳过。
-#    IPv6 侧（含 2000 台标/EPG/列表口）由 iptv-auth r14+ 自建 iptv_auth_ipv6 规则负责，
-#    2000 仅 IPv6 开放，IPv4 外网不开 2000。
-if ! uci -q show firewall 2>/dev/null | grep -q "name='IPTV-IPV4'"; then
-	uci -q add firewall rule >/dev/null
-	uci -q set firewall.@rule[-1].name='IPTV-IPV4'
-	uci -q set firewall.@rule[-1].src='wan'
-	uci -q set firewall.@rule[-1].proto='tcp udp'
-	uci -q set firewall.@rule[-1].family='ipv4'
-	uci -q set firewall.@rule[-1].dest_port='23234 554'
-	uci -q set firewall.@rule[-1].target='ACCEPT'
-	uci -q commit firewall
 fi
 
 exit 0
