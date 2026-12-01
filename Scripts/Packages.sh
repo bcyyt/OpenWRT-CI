@@ -371,6 +371,19 @@ WRT_ROOT=$PWD
         && echo "zte-wifi Makefile syntax: OK" \
         || { echo "zte-wifi Makefile syntax FAILED:"; head -5 /tmp/zte_syntax.err; }
 
+#===bcyyt-base（首启固化设置，2026-12-01 实机验证状态同步）===
+# LuCI 仅内网 80（防御性摘除任何 uhttpd 2000 监听——新版 iptv-auth 用自身独立监听接管 2000，
+# 不经 uhttpd、不进 LuCI）+ IPTV 外网端口（23234/554/2000）WAN 入站放行；
+# uci-defaults 幂等：已存在即跳过，刷机保留配置时同样无副作用
+BB_DIR="./package/bcyyt/bcyyt-base"
+mkdir -p "$BB_DIR/files"
+cp "$GITHUB_WORKSPACE/Scripts/inject/bcyytbase.Makefile" "$BB_DIR/Makefile"
+cp "$GITHUB_WORKSPACE/Scripts/bcyyt-base-defaults" "$BB_DIR/files/bcyyt-base-defaults" || echo "bcyyt-base: defaults missing"
+WRT_ROOT=$PWD
+(cd "$BB_DIR" && make --no-print-directory -f Makefile TOPDIR="$WRT_ROOT" INCLUDE_DIR="$WRT_ROOT/include" -n >/dev/null 2>/tmp/bb_syntax.err) \
+        && echo "bcyyt-base Makefile syntax: OK" \
+        || { echo "bcyyt-base Makefile syntax FAILED:"; head -5 /tmp/bb_syntax.err; }
+
 #===luci-app-openclash（Clash 客户端）：vernesong 官方 release ipk 预编译注入（替代 dae 的弹性方案）===
 OC_REL=$(curl -fsSL --retry 3 --connect-timeout 15 "https://api.github.com/repos/vernesong/OpenClash/releases/latest" 2>/dev/null)
 OC_TAG=$(echo "$OC_REL" | jq -r '.tag_name' 2>/dev/null)

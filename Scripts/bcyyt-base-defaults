@@ -1,0 +1,35 @@
+#!/bin/sh
+# bcyyt-base: 首启固化（2026-12-01 实机验证状态同步）
+# 1) LuCI 仅内网 80——防御性摘除任何 2000 监听（新版 iptv-auth 用自身独立监听，不经 uhttpd、不进 LuCI）
+if uci -q get uhttpd.main.listen_http 2>/dev/null | grep -q 2000; then
+	uci -q delete uhttpd.main.listen_http
+	uci -q add_list uhttpd.main.listen_http='0.0.0.0:80'
+	uci -q add_list uhttpd.main.listen_http='[::]:80'
+	uci -q commit uhttpd
+fi
+
+# 2) IPTV 外网端口放行（23234 直播 / 554 回看 / 2000 台标·EPG·列表），按名幂等——已存在则跳过
+_ADDED=0
+if ! uci -q show firewall 2>/dev/null | grep -q "name='IPTV-IPV6'"; then
+	uci -q add firewall rule >/dev/null
+	uci -q set firewall.@rule[-1].name='IPTV-IPV6'
+	uci -q set firewall.@rule[-1].src='wan'
+	uci -q set firewall.@rule[-1].proto='tcp udp'
+	uci -q set firewall.@rule[-1].family='ipv6'
+	uci -q set firewall.@rule[-1].dest_port='23234 554 2000'
+	uci -q set firewall.@rule[-1].target='ACCEPT'
+	_ADDED=1
+fi
+if ! uci -q show firewall 2>/dev/null | grep -q "name='IPTV-IPV4'"; then
+	uci -q add firewall rule >/dev/null
+	uci -q set firewall.@rule[-1].name='IPTV-IPV4'
+	uci -q set firewall.@rule[-1].src='wan'
+	uci -q set firewall.@rule[-1].proto='tcp udp'
+	uci -q set firewall.@rule[-1].family='ipv4'
+	uci -q set firewall.@rule[-1].dest_port='23234 554 2000'
+	uci -q set firewall.@rule[-1].target='ACCEPT'
+	_ADDED=1
+fi
+[ "$_ADDED" = "1" ] && uci -q commit firewall
+
+exit 0
