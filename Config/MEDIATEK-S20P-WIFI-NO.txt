@@ -35,6 +35,9 @@ CONFIG_PACKAGE_mt7986-wo-firmware=n
 CONFIG_PACKAGE_kmod-ifb=y
 CONFIG_PACKAGE_kmod-mediatek_hnat=y
 CONFIG_PACKAGE_kmod-nf-flow=y
+#──iptv-auth 抓号依赖补全（2026-12-03 全配置盘点：本线缺 tc-full/ip-bridge，同 IPQ95XX/MEDIATEK-WIFI 线）──
+CONFIG_PACKAGE_tc-full=y
+CONFIG_PACKAGE_ip-bridge=y
 CONFIG_PACKAGE_kmod-sched-core=y
 CONFIG_PACKAGE_kmod-tcp-bbr=y
 CONFIG_PACKAGE_mtkhqos_util=y
