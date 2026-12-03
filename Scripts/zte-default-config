@@ -1,3 +1,2 @@
-# 采集间隔默认 120s（2026-11-18 降频：30s 时 CPU 占比约1%，mesh 客户端列表无需高频）
 config main 'main'
-        option interval '120'
+	option enabled '1'

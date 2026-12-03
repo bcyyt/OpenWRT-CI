@@ -10,7 +10,7 @@ PKG_DIR:=$(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=zte-wifi
-PKG_VERSION:=5.3
+PKG_VERSION:=5.4
 PKGARCH:=all
 
 include $(INCLUDE_DIR)/package.mk
@@ -21,7 +21,7 @@ define Package/zte-wifi
   CATEGORY:=LuCI
   TITLE:=ZTE mesh wireless client details
   URL:=https://gitee.com/bcyyt/my-openwrt
-  DEPENDS:=+luci-base +rpcd +python3
+  DEPENDS:=+luci-base +rpcd +python3-light +python3-urllib
   PKGARCH:=all
 endef
 
