@@ -4,6 +4,11 @@ CONFIG_PACKAGE_luci-app-gecoosac=n
 CONFIG_PACKAGE_luci-app-wolultra=n
 CONFIG_PACKAGE_luci-app-axonhub=n
 #S20专属插件：构建为模块(=m)进软件仓库但不装全局rootfs，仅由下方 s20 系列的 TARGET_DEVICE_PACKAGES 按设备装入
+#──iptv-auth 抓号依赖（2026-11-21 V大树体检结论：包在树上、配置未选；同 IPQ95XX 线，
+#2026-12-03 由 QCB-CARBON 对齐补入）──
+CONFIG_PACKAGE_tc-full=y
+CONFIG_PACKAGE_ip-bridge=y
+CONFIG_PACKAGE_kmod-sched-core=y
 CONFIG_PACKAGE_iptv-auth=m
 CONFIG_TARGET_mediatek=y
 CONFIG_TARGET_mediatek_filogic=y
