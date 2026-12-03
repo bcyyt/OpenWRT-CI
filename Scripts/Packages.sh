@@ -49,6 +49,9 @@ UPDATE_PACKAGE() {
 # 2026-11-28: QCB 线主题切 Carbon（官方 luci feed 自带），Argon 下载与登录页
 # CSS 修复仅在 argon 线守卫执行；carbon 线跳过（Handles.sh 的 argon FIX 亦自动缺席）
 if [ "$WRT_THEME" = "argon" ]; then
+#──bcyyt 自定义包(openwrt-app 仓, pkg 模式提取)──
+UPDATE_PACKAGE "luci-app-zte-wifi" "bcyyt/openwrt-app" "main" "pkg"
+
 UPDATE_PACKAGE "argon" "sbwml/luci-theme-argon" "openwrt-25.12"
 #===argon 登录页手机键盘弹起防遮挡（2026-11-27 SBE1V1K 实机验证，详 TROUBLESHOOTING.md 坑6）===
 #根因: 登录页 footer absolute bottom:0, Android 键盘弹起压缩视口时压住密码框;
