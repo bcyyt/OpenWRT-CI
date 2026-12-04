@@ -188,8 +188,18 @@ _sm_hw_offload() {
     local sw
     sw=$(uci -q get firewall.@defaults[0].flow_offloading_hw 2>/dev/null)
     [ "$sw" = "1" ] || { echo 0; return 0; }
-    # 存在 PPE 硬件表且已有活动会话，才认为硬件加速确实在承载流量
+    # 存在 PPE/HNAT 硬件表且已有活动会话，才认为硬件加速确实在承载流量
+    # （2026-12-04: 补 MTK 布局——mtk_ppe 单文件 / SDK mtkhnat all_entry，
+    #  与 _ad_ppe_json 四布局同源；此前 MTK 线恒判 0 致分类缩放口径失真）
     if [ -r /sys/kernel/debug/ppe0/entries ] || [ -r /sys/kernel/debug/ppe1/entries ]; then
+        echo 1
+        return 0
+    fi
+    if [ -r /sys/kernel/debug/mtk_ppe/entries ] && [ -n "$(cat /sys/kernel/debug/mtk_ppe/entries 2>/dev/null)" ]; then
+        echo 1
+        return 0
+    fi
+    if [ -r /sys/kernel/debug/hnat/all_entry ] && grep -q 'state=BIND' /sys/kernel/debug/hnat/all_entry 2>/dev/null; then
         echo 1
         return 0
     fi
@@ -1077,13 +1087,18 @@ _ad_cpu_view() {
 }
 
 # PPE 表项占用：60s 视图驱动缓存（原 statusppe worker 每 5s 常驻采样，已移除）
-# 三布局适配（对齐原 worker v5 全量逻辑）：
+# 四布局适配（对齐 statusppe-worker-dash 全量逻辑；2026-12-04 MTK-CARBON 线补齐 MTK 两种布局）：
 #   A. 6.18 双引擎：/sys/kernel/debug/ppe{0,1}/entries + bind（t=行数 v4/v6=协议计数 b*=绑定计数）
-#   B. MTK 6.12：/sys/kernel/debug/mtk_ppe/entries 单文件（归 ppe0 槽位）
-#   C. IPQ95XX 6.18 qcom_ppe 单引擎：/sys/kernel/debug/ppe/active_flows = "v4 v6 total/容量"
+#   B. MTK 6.12 mtk_ppe：/sys/kernel/debug/mtk_ppe/entries 单文件（归 ppe0 槽位；绑定做防御
+#      解析——dump 行带 BIND/state 字段才计数，格式无则恒 0，前端按 layout 降级显示）
+#   C. MTK SDK mtkhnat：/sys/kernel/debug/hnat/{hnat_stats,all_entry}（S20P 6.12 实机布局；
+#      hook_toggle=enabled 视为硬加速开启——SDK 布局下 uci flow_offloading_hw 不可靠）
+#   D. IPQ95XX 6.18 qcom_ppe 单引擎：/sys/kernel/debug/ppe/active_flows = "v4 v6 total/容量"
 #      （活跃流即硬件绑定流 → b/bv4/bv6 = v4/v6 活跃数；仅该布局设备走到此分支）
+# layout 字段（dual|mtk|hnat|qcom）：仅 qcom 布局存在容量(host/nh/resource_stats/cap)，
+# MTK 布局容量/资源池无内核接口 → 输出 null，前端(carbon-bcyyt v3.5+)按绑定率/条数显示
 _ad_ppe_json() {
-    local F=/tmp/adash-ppe.json hw ent p bf bent t a b ba bb t0 a0 b0 ba0 bb0 t1 a1 b1 ba1 bb1 af
+    local F=/tmp/adash-ppe.json hw ent p bf bent t a b ba bb t0 a0 b0 ba0 bb0 t1 a1 b1 ba1 bb1 af hs he layout bd0 bd1
     if [ -s "$F" ] && [ $(( $(date +%s) - $(stat -c %Y "$F" 2>/dev/null || echo 0) )) -lt 60 ]; then
         cat "$F"; return
     fi
@@ -1091,6 +1106,7 @@ _ad_ppe_json() {
     [ "$hw" = "1" ] || hw=0
     t0=0; a0=0; b0=0; ba0=0; bb0=0; t1=0; a1=0; b1=0; ba1=0; bb1=0
     if [ -r /sys/kernel/debug/ppe0/entries ] || [ -r /sys/kernel/debug/ppe1/entries ]; then
+        layout=dual
         for p in /sys/kernel/debug/ppe0/entries /sys/kernel/debug/ppe1/entries; do
             [ -r "$p" ] || continue
             ent=$(cat "$p" 2>/dev/null); t=0; a=0; b=0; ba=0; bb=0
@@ -1106,9 +1122,46 @@ _ad_ppe_json() {
             esac
         done
     elif [ -r /sys/kernel/debug/mtk_ppe/entries ]; then
+        # MTK 6.12 内部 debugfs：单文件全量表项，归 ppe0 槽位；ip4/ip6 大小写不敏感兼容内部格式。
+        # 绑定防御解析：仅 dump 行含 bind/BIND 字段时计数（两段管道：先过滤绑定行再分协议），
+        # 驱动无 state 字段时恒 0——与 statusppe-worker mtk_ppe 分支同口径
+        layout=mtk
         ent=$(cat /sys/kernel/debug/mtk_ppe/entries 2>/dev/null)
-        [ -n "$ent" ] && { t0=$(printf '%s\n' "$ent" | wc -l); a0=$(printf '%s\n' "$ent" | grep -ci 'ip4'); b0=$(printf '%s\n' "$ent" | grep -ci 'ip6'); }
+        if [ -n "$ent" ]; then
+            t0=$(printf '%s\n' "$ent" | wc -l)
+            a0=$(printf '%s\n' "$ent" | grep -ci 'ip4')
+            b0=$(printf '%s\n' "$ent" | grep -ci 'ip6')
+            # -w 单词边界: 匹配 BIND 而不误伤 UNBIND(同理 IPv4 表项行的 unbind 字样)
+            ba0=$(printf '%s\n' "$ent" | grep -iw 'bind' | grep -ci 'ip4')
+            bb0=$(printf '%s\n' "$ent" | grep -iw 'bind' | grep -ci 'ip6')
+        fi
+    elif [ -r /sys/kernel/debug/hnat/hnat_stats ]; then
+        # MTK SDK mtkhnat（S20P chasey 6.12 实机布局，对齐 statusppe-worker-dash）：
+        # hnat_stats = "PPE0: entry num=N, BIND state num=M"（占用/绑定合计，双引擎同文件）；
+        # all_entry 全量表逐行含 "ppe=N ... state=BIND ... IPV4/IPV6"（协议与绑定分计源）
+        layout=hnat
+        [ "$(cat /sys/kernel/debug/hnat/hook_toggle 2>/dev/null)" = "enabled" ] && hw=1
+        hs=$(cat /sys/kernel/debug/hnat/hnat_stats 2>/dev/null)
+        he=$(cat /sys/kernel/debug/hnat/all_entry 2>/dev/null)
+        if [ -n "$hs" ]; then
+            t0=$(printf '%s\n' "$hs" | sed -n 's/^PPE0: entry num=\([0-9]*\).*/\1/p')
+            t1=$(printf '%s\n' "$hs" | sed -n 's/^PPE1: entry num=\([0-9]*\).*/\1/p')
+            bd0=$(printf '%s\n' "$hs" | sed -n 's/^PPE0: entry num=[0-9]*, BIND state num=\([0-9]*\).*/\1/p')
+            bd1=$(printf '%s\n' "$hs" | sed -n 's/^PPE1: entry num=[0-9]*, BIND state num=\([0-9]*\).*/\1/p')
+        fi
+        : ${t0:=0}; : ${t1:=0}; : ${bd0:=0}; : ${bd1:=0}
+        if [ -n "$he" ]; then
+            a0=$(printf '%s\n' "$he" | grep -c 'ppe=0.*IPV4')
+            b0=$(printf '%s\n' "$he" | grep -c 'ppe=0.*IPV6')
+            a1=$(printf '%s\n' "$he" | grep -c 'ppe=1.*IPV4')
+            b1=$(printf '%s\n' "$he" | grep -c 'ppe=1.*IPV6')
+            ba0=$(printf '%s\n' "$he" | grep -c 'ppe=0.*state=BIND.*IPV4')
+            bb0=$(printf '%s\n' "$he" | grep -c 'ppe=0.*state=BIND.*IPV6')
+            ba1=$(printf '%s\n' "$he" | grep -c 'ppe=1.*state=BIND.*IPV4')
+            bb1=$(printf '%s\n' "$he" | grep -c 'ppe=1.*state=BIND.*IPV6')
+        fi
     elif [ -r /sys/kernel/debug/ppe/active_flows ]; then
+        layout=qcom
         af=$(cat /sys/kernel/debug/ppe/active_flows 2>/dev/null)
         if [ -n "$af" ]; then
             set -- $af
@@ -1118,16 +1171,19 @@ _ad_ppe_json() {
         fi
     fi
     [ -n "${_ad_pcap:-}" ] || _ad_pcap=0
-    # PPE 硬件资源池占用（host/next-hop 表；IPQ95xx: flow 4096/host 6144/nexthop 2560）
+    # 绑定合计：A 布局=bind 分计和；hnat 布局 all_entry 无 state 字段时回退 hnat_stats BIND 合计
+    local bn0=$((ba0+bb0)) bn1=$((ba1+bb1))
+    [ "$bn0" -gt 0 ] || { [ "$layout" = "hnat" ] && bn0=$bd0; }
+    [ "$bn1" -gt 0 ] || { [ "$layout" = "hnat" ] && bn1=$bd1; }
+    # PPE 硬件资源池占用（host/next-hop 表；IPQ95xx: flow 4096/host 6144/nexthop 2560）。
+    # resource_stats 为 qcom_ppe 专属路径——MTK(dual/mtk/hnat) 布局读不到 → 输出 null，前端隐藏行
     rs=$(cat /sys/kernel/debug/ppe/resource_stats 2>/dev/null)
     _hrow=$(printf '%s\n' "$rs" | sed -n 's/.*host active:\([0-9]*\) capacity:\([0-9]*\).*/\1 \2/p' | head -1)
     _nrow=$(printf '%s\n' "$rs" | sed -n 's/.*nexthop active:\([0-9]*\) capacity:\([0-9]*\).*/\1 \2/p' | head -1)
-    set -- ${_hrow:-- -}; _ha=$1; _hc=$2
-    set -- ${_nrow:-- -}; _na=$1; _nc=$2
-    # b = 绑定合计（view「绑定/表项」数据源；原 statusppe 链路无此字段恒 0，此处修正）
-    local bn0=$((ba0+bb0)) bn1=$((ba1+bb1))
-    printf '{"hw":%d,"cpu":-1,"cpu_avg":-1,"usr":0,"sys":0,"cap":%s,"ppe0":{"t":%d,"v4":%d,"v6":%d,"b":%d,"bv4":%d,"bv6":%d},"ppe1":{"t":%d,"v4":%d,"v6":%d,"b":%d,"bv4":%d,"bv6":%d},"host":{"a":%d,"c":%d},"nh":{"a":%d,"c":%d},"ts":%d}\n' \
-        "$hw" "${_ad_pcap:-0}" "$t0" "$a0" "$b0" "$bn0" "$ba0" "$bb0" "$t1" "$a1" "$b1" "$bn1" "$ba1" "$bb1" "$_ha" "$_hc" "$_na" "$_nc" "$(date +%s)" > "$F.tmp.$$" 2>/dev/null \
+    set -- ${_hrow:-}; _ha=$1; _hc=$2
+    set -- ${_nrow:-}; _na=$1; _nc=$2
+    printf '{"hw":%d,"cpu":-1,"cpu_avg":-1,"usr":0,"sys":0,"cap":%s,"layout":"%s","ppe0":{"t":%d,"v4":%d,"v6":%d,"b":%d,"bv4":%d,"bv6":%d},"ppe1":{"t":%d,"v4":%d,"v6":%d,"b":%d,"bv4":%d,"bv6":%d},"host":{"a":%s,"c":%s},"nh":{"a":%s,"c":%s},"ts":%d}\n' \
+        "$hw" "${_ad_pcap:-0}" "${layout:-}" "$t0" "$a0" "$b0" "$bn0" "$ba0" "$bb0" "$t1" "$a1" "$b1" "$bn1" "$ba1" "$bb1" "${_ha:-null}" "${_hc:-null}" "${_na:-null}" "${_nc:-null}" "$(date +%s)" > "$F.tmp.$$" 2>/dev/null \
         && mv -f "$F.tmp.$$" "$F" 2>/dev/null
     chmod 644 "$F" 2>/dev/null
     cat "$F" 2>/dev/null || echo '{"hw":0,"cpu":-1,"cpu_avg":-1}'

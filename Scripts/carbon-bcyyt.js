@@ -1,4 +1,12 @@
-/* carbon-bcyyt v3.4 — PPE 环+明细 / IPv6 完整显示 / CPU 环点击历史曲线
+/* carbon-bcyyt v3.5 — PPE 环+明细 / IPv6 完整显示 / CPU 环点击历史曲线
+ * v3.5: MTK-CARBON 线 PPE 适配——MTK 的 PPE 与 QCB 不一样(2026-12-04)：
+ *       ①容量口径按布局(layout 字段, CGI 同步升级): 仅 qcom(active_flows) 有真实
+ *       容量; dual/mtk/hnat 无内核容量接口 → 删除硬回退 4096(QCB 专属值, MTK 上
+ *       占用率失真), 无 cap 时环改按绑定率(绑定/表项)计算
+ *       ②绑定明细: bv4/bv6 可分时显示分计行, 仅绑定合计可读(hnat 回退/mtk 防御
+ *       解析)时显示"绑定合计"行
+ *       ③host/下一跳资源池行为 qcom 专属(CGI 输出 null)自动隐藏, MTK 不再显示
+ *       数据端 CGI 四布局: dual(ppe0/ppe1) / mtk(mtk_ppe) / hnat(mtkhnat) / qcom
  * v3.4: CPU 历史曲线移动端修复——①触摸滑动跟随显示数值: 捕获层补
  *       touch-action:none + touch 事件兜底(iOS Safari SVG 内不连续派发
  *       pointermove, preventDefault 阻止浏览器抢手势滚页面); ②提示框翻转
@@ -68,14 +76,19 @@
                 document.head.appendChild(st);
         }
 
-        /* ═══════════ ② PPE 环 + 绑定明细 (v2.3 逻辑) ═══════════ */
+        /* ═══════════ ② PPE 环 + 绑定明细 (v3.5 布局自适应) ═══════════ */
         function renderPpe(p) {
                 var rings = document.querySelector('.cb-res-body .cb-rings');
                 if (!rings) return false;
                 var p0 = p && p.ppe0 ? p.ppe0 : null;
                 var used = p0 ? (p0.t || p0.b || 0) : 0;
-                var cap = (p && p.cap) || 4096;
-                var pct = Math.min(100, Math.round(used / cap * 100));
+                var cap = (p && p.cap) || 0;
+                var bnd = ((p0 && p0.b) || 0) + (p && p.ppe1 ? (p.ppe1.b || 0) : 0);
+                /* 容量口径按布局: 仅 qcom(active_flows) 提供 cap → 占用率;
+                 * dual/mtk/hnat 无内核容量接口 → 绑定率(绑定/表项), 绑定不可读时 0 */
+                var pct = cap > 0
+                        ? Math.min(100, Math.round(used / cap * 100))
+                        : (p && p.hw && used > 0 ? Math.min(100, Math.round(bnd / used * 100)) : 0);
                 var ring = document.getElementById('cb-ppe-ring');
                 if (!ring) {
                         ring = document.createElement('div');
@@ -96,9 +109,13 @@
                 ring.querySelector('.cb-ring-bar').style.strokeDashoffset = (263.89 * (1 - pct / 100)).toFixed(2);
                 var sub = ring.querySelector('#cb-ppe-sub');
                 if (sub) {
-                        sub.textContent = (p && p.hw ? used + ' / ' + cap : '已关闭');
+                        sub.textContent = p && p.hw
+                                ? (cap > 0 ? used + ' / ' + cap : used + ' 条 · 绑定 ' + bnd)
+                                : '已关闭';
                         ring.title = p && p.hw
-                                ? 'PPE 硬件加速 · ' + (p0 ? '表项 ' + p0.t + '/' + cap + ' · 绑定 v4 ' + p0.v4 + ' / v6 ' + p0.v6 : '')
+                                ? (cap > 0
+                                        ? 'PPE 硬件加速 · ' + (p0 ? '表项 ' + p0.t + '/' + cap + ' · 绑定 v4 ' + p0.v4 + ' / v6 ' + p0.v6 : '')
+                                        : 'PPE 硬件加速(' + ((p && p.layout) || 'MTK') + ' 布局) · 表项 ' + used + ' · 绑定 ' + bnd)
                                 : 'PPE 硬件加速未启用';
                 }
                 ring.style.opacity = (p && p.hw) ? '' : '.45';
@@ -122,20 +139,27 @@
                 }
                 var q = p || lastPpe;
                 var q0 = q && q.ppe0 ? q.ppe0 : null;
-                var cap = (q && q.cap) || 4096; /* renderKvDetail 独立作用域, 自取容量 */
+                var cap = (q && q.cap) || 0; /* renderKvDetail 独立作用域, 自取容量(qcom 才有, 见 v3.5) */
                 if (!q || !q.hw) {
                         box.style.display = 'none';
                 } else {
                         box.style.display = '';
                         var rows = [];
                         if (q0) {
-                                /* 表项=占用/容量(与环副标同口径); b(绑定合计)在 IPQ95XX 恒等于 t, 不重复列 */
+                                /* 表项: 有容量(qcom)显示占用/容量, MTK 布局显示条数(无容量接口) */
                                 rows.push(['PPE 表项',
-                                        q0.t + ' / ' + cap + ' (' + Math.round(q0.t / cap * 100) + '%)' +
-                                        (q.ppe1 && q.ppe1.t ? '  (+PPE1 ' + q.ppe1.t + '/' + cap + ')' : '')]);
-                                /* 绑定 v4/v6(bv4/bv6=CGI ba0/bb0)。条目分布(v4/v6=a0/b0)与绑定在
-                                 * IPQ95XX 数值恒等(2026-11-28 实机 42/0 双行重复), 按需求删除条目行 */
-                                rows.push(['PPE 绑定 v4 / v6', q0.bv4 + ' / ' + q0.bv6]);
+                                        (cap > 0 ? q0.t + ' / ' + cap + ' (' + Math.round(q0.t / cap * 100) + '%)' : q0.t + ' 条') +
+                                        (q.ppe1 && q.ppe1.t ? '  (+PPE1 ' + (cap > 0 ? q.ppe1.t + '/' + cap : q.ppe1.t + ' 条') + ')' : '')]);
+                                /* 绑定明细: bv4/bv6 分计可读(qcom/hnat all_entry)显示分计行;
+                                 * 仅绑定合计可读(hnat hnat_stats 回退)显示合计行;
+                                 * 全不可读(mtk_ppe dump 无 state 字段)显示占位 0/0, 待实机 dump 格式精修 */
+                                var q1 = q.ppe1 || {};
+                                if (q0.bv4 || q0.bv6 || q1.bv4 || q1.bv6)
+                                        rows.push(['PPE 绑定 v4 / v6', q0.bv4 + ' / ' + q0.bv6]);
+                                else if (q0.b || q1.b)
+                                        rows.push(['PPE 绑定', q0.b + (q1.b ? ' + PPE1 ' + q1.b : '')]);
+                                else
+                                        rows.push(['PPE 绑定 v4 / v6', '0 / 0']);
                         }
                         if (q.host && q.host.c) rows.push(['Host 表占用', q.host.a + ' / ' + q.host.c + ' (' + Math.round(q.host.a / q.host.c * 100) + '%)']);
                         if (q.nh && q.nh.c) rows.push(['下一跳表占用', q.nh.a + ' / ' + q.nh.c + ' (' + Math.round(q.nh.a / q.nh.c * 100) + '%)']);
