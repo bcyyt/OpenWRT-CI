@@ -148,6 +148,39 @@ UCI
 exit 0
 NTPALI
 
+
+#===无线卡运行时挂起（2026-12-04）：无 WiFi 构建功耗优化===
+# 背景：无驱动绑定时 QCN9274 默认 control=on 滞留 D0 空转，三颗卡瓦级白耗；
+#       移交内核 runtime PM 后降至毫瓦级（SBE1V1K 实机验证 2026-12-04）
+# 范围：仅 *WIFI-NO* 配置注入；规则按设备 ID 0x1109 匹配（QCN9274/QCN9074
+#       同 ID，IPQ95XX/IPQ807X 无线剥离机通用），WiFi 版构建不进固件
+# 守卫：rc.local 已有规则幂等跳过；ath12k 模块在位（误刷场景）不动
+mkdir -p ./package/base-files/files/etc/uci-defaults
+case "${WRT_CONFIG^^}" in
+        *WIFI-NO*)
+                cat > ./package/base-files/files/etc/uci-defaults/99-suspend-wifi <<'SUSPEND'
+#!/bin/sh
+# Suspend undriven QCN9274/QCN9074 wifi cards (vendor 0x17cb device 0x1109)
+RL=/etc/rc.local
+grep -q '0x1109' $RL 2>/dev/null && exit 0
+ls /lib/modules/*/ath12k* >/dev/null 2>&1 && exit 0
+BLOCK='
+# Suspend unused QCN9274 wifi cards (vendor 0x17cb device 0x1109)
+for d in /sys/bus/pci/devices/*; do
+  [ "$(cat $d/device 2>/dev/null)" = "0x1109" ] && echo auto > $d/power/control
+done
+'
+if grep -q '^exit 0' $RL 2>/dev/null; then
+        awk -v blk="$BLOCK" '/^exit 0/{print blk} {print}' $RL > $RL.tmp && mv $RL.tmp $RL
+else
+        printf '%s\nexit 0\n' "$BLOCK" >> $RL
+fi
+exit 0
+SUSPEND
+                echo "uci-defaults: 99-suspend-wifi 已注入（无 WiFi 构建无线卡挂起）"
+                ;;
+esac
+
 #===daed 防DNS投毒路由工具（2026-11-19）：8.8.8.8 DNS 走代理 + dnsmasq 不再豁免劫持===
 # 现网已生效；/etc/daed 在 sysupgrade 保留清单内，仅全新安装/重置 daed 后需手动跑一次：
 #   daed-routing-tune
