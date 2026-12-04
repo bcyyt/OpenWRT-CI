@@ -267,11 +267,11 @@ const isThermalBridge = (target) => /(?:^|\/)virtual\/thermal(?:\/|$)/.test(Stri
 const isCpuThermalZone = (name) => /^(cpu|soc|aml|cluster|big|little|core|pkg|sys|die|tsens|thermalzone)/.test(sensorKey(name));
 const isFirmwareSensor = (name) => /^sc[pm]isensors$/.test(sensorKey(name));
 function findSensors() {
-	const thermal = listNames('/sys/class/thermal', /^thermal_zone\d+$/).then((zones) => Promise.all(zones.slice(0, 8).map((z) =>
-		readName('/sys/class/thermal/' + z + '/type', z).then((name) => ({ name: name, path: '/sys/class/thermal/' + z + '/temp' })))));
-	const hwmon = listEntries('/sys/class/hwmon', /^hwmon\d+$/).then((devs) => Promise.all(devs.slice(0, 8).map((d) =>
+	const thermal = listNames('/sys/class/thermal', /^thermal_zone\d+$/).then((zones) => Promise.all(zones.slice(0, 24).map((z) =>
+		readName('/sys/class/thermal/' + z + '/type', z).then((name) => ({ name: /mdio/i.test(name) ? '10G PHY' : name, path: '/sys/class/thermal/' + z + '/temp' })))));
+	const hwmon = listEntries('/sys/class/hwmon', /^hwmon\d+$/).then((devs) => Promise.all(devs.slice(0, 24).map((d) =>
 		listNames('/sys/class/hwmon/' + d.name, /^temp\d+_input$/).then((inputs) => inputs.length ? readName('/sys/class/hwmon/' + d.name + '/name', d.name)
-			.then((name) => ({ name: name, path: '/sys/class/hwmon/' + d.name + '/' + inputs[0], target: d.target || '' })) : null))));
+			.then((name) => ({ name: /mdio/i.test(name) ? '10G PHY' : name, path: '/sys/class/hwmon/' + d.name + '/' + inputs[0], target: d.target || '' })) : null))));
 	return Promise.all([thermal, hwmon]).then((r) => {
 		const zones = r[0].filter(Boolean);
 		const mons = r[1].filter(Boolean);
