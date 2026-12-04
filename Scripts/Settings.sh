@@ -181,6 +181,59 @@ SUSPEND
                 ;;
 esac
 
+
+#===风扇温控 + PHY 温度（2026-12-04）：fanctl 守护 + tempinfo 追加 10G PHY 温度===
+# fanctl: PWM 风扇阶梯温控（CPU 最高温驱动，基速 40≈990RPM，阶梯 55/65/75°C，滞回 3°C）；
+#         动态定位 hwmon name=*fan*，无风扇平台静默退出（SBE1V1K 实机验证 2026-12-04）
+# tempinfo: autocore 温度行追加 RTL8261BE 10G PHY 温度（"CPU: xx°C; 10G PHY: 61°C"）；
+#         wrapper 方式不动 autocore 包源码，uci-defaults 首启/升级后自愈重建
+cp "$GITHUB_WORKSPACE/Scripts/inject/fanctl" ./package/base-files/files/usr/bin/fanctl
+chmod +x ./package/base-files/files/usr/bin/fanctl
+[ -f ./package/base-files/files/usr/bin/fanctl ] && \
+        echo "fanctl 已注入（PWM 阶梯温控，坑6）"
+mkdir -p ./package/base-files/files/etc/init.d ./package/base-files/files/etc/uci-defaults
+cat > ./package/base-files/files/etc/init.d/fanctl <<'FANINIT'
+#!/bin/sh /etc/rc.common
+# fanctl: PWM fan thermal daemon
+START=99
+USE_PROCD=1
+start_service() {
+        procd_open_instance
+        procd_set_param command /bin/sh /usr/bin/fanctl
+        procd_set_param respawn 3600 5 0
+        procd_close_instance
+}
+FANINIT
+chmod +x ./package/base-files/files/etc/init.d/fanctl
+cat > ./package/base-files/files/etc/uci-defaults/98-fanctl-enable <<'FANEN'
+#!/bin/sh
+/etc/init.d/fanctl enable
+exit 0
+FANEN
+cat > ./package/base-files/files/etc/uci-defaults/99-phy-tempinfo <<'PHYTEMP'
+#!/bin/sh
+# tempinfo 追加 10G PHY 温度（RTL8261BE hwmon，name=*mdio*）；幂等，升级后自愈
+[ -f /sbin/tempinfo.core ] || cp /sbin/tempinfo /sbin/tempinfo.core 2>/dev/null
+[ -f /sbin/tempinfo.core ] || exit 0
+grep -q '10G PHY' /sbin/tempinfo 2>/dev/null && exit 0
+cat > /sbin/tempinfo <<'WRAP'
+#!/bin/sh
+out=$(/sbin/tempinfo.core 2>/dev/null)
+[ -n "$out" ] || out="CPU: ?"
+for h in /sys/class/hwmon/hwmon*; do
+        case "$(cat $h/name 2>/dev/null)" in
+        *mdio*)
+                t=$(cat $h/temp1_input 2>/dev/null)
+                [ -n "$t" ] && out="$out; 10G PHY: $((t/1000))°C"
+                ;;
+        esac
+done
+echo "$out"
+WRAP
+chmod +x /sbin/tempinfo
+exit 0
+PHYTEMP
+
 #===daed 防DNS投毒路由工具（2026-11-19）：8.8.8.8 DNS 走代理 + dnsmasq 不再豁免劫持===
 # 现网已生效；/etc/daed 在 sysupgrade 保留清单内，仅全新安装/重置 daed 后需手动跑一次：
 #   daed-routing-tune
