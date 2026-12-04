@@ -1,0 +1,31 @@
+#!/bin/sh
+# fanctl (2026-12-04): PWM fan thermal daemon - SBE1V1K 实机验证
+# 动态定位 hwmon name=*fan* 的 pwm1；无风扇平台静默退出
+# 阶梯: CPU 最高温 <55°C→40(~990RPM) / 55-64→60 / 65-74→100 / >=75→255，滞回 3°C
+PWM=""
+for h in /sys/class/hwmon/hwmon*; do
+        case "$(cat $h/name 2>/dev/null)" in
+        *fan*) PWM=$h/pwm1; break ;;
+        esac
+done
+[ -n "$PWM" ] && [ -f "$PWM" ] || exit 0
+cur=$(cat $PWM 2>/dev/null)
+cur=${cur:-0}
+set_pwm() { [ "$1" != "$cur" ] && { echo $1 > $PWM; cur=$1; logger -t fanctl "PWM $2 -> $1 (CPU max ${3}°C)"; } }
+while :; do
+        max=0
+        for z in /sys/class/thermal/thermal_zone*; do
+                case "$(cat $z/type 2>/dev/null)" in
+                cpu*-thermal)
+                        t=$(cat $z/temp 2>/dev/null) || continue
+                        [ "$t" -gt "$max" ] && max=$t
+                        ;;
+                esac
+        done
+        if   [ $max -ge 75000 ]; then set_pwm 255 high   "$((max/1000))"
+        elif [ $max -ge 65000 ]; then [ "$cur" -le 100 ] || [ $max -ge 68000 ] && set_pwm 100 mid  "$((max/1000))"
+        elif [ $max -ge 55000 ]; then [ "$cur" -le 60 ]  || [ $max -ge 58000 ] && set_pwm 60  warm "$((max/1000))"
+        else                          [ "$cur" -le 40 ]  || [ $max -le 52000 ] && set_pwm 40  idle "$((max/1000))"
+        fi
+        sleep 15
+done
