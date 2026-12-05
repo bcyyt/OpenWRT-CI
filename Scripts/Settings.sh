@@ -182,34 +182,9 @@ SUSPEND
 esac
 
 
-#===风扇温控 + PHY 温度（2026-12-04）：fanctl 守护 + tempinfo 追加 10G PHY 温度===
-# fanctl: PWM 风扇阶梯温控（CPU 最高温驱动，基速 40≈990RPM，阶梯 55/65/75°C，滞回 3°C）；
-#         动态定位 hwmon name=*fan*，无风扇平台静默退出（SBE1V1K 实机验证 2026-12-04）
+#===PHY 温度（2026-12-05）：tempinfo 追加 10G PHY 温度（fanctl 已迁移独立包，见 Packages.sh）===
 # tempinfo: autocore 温度行追加 RTL8261BE 10G PHY 温度（"CPU: xx°C; 10G PHY: 61°C"）；
 #         wrapper 方式不动 autocore 包源码，uci-defaults 首启/升级后自愈重建
-cp "$GITHUB_WORKSPACE/Scripts/inject/fanctl" ./package/base-files/files/usr/bin/fanctl
-chmod +x ./package/base-files/files/usr/bin/fanctl
-[ -f ./package/base-files/files/usr/bin/fanctl ] && \
-        echo "fanctl 已注入（PWM 阶梯温控，坑6）"
-mkdir -p ./package/base-files/files/etc/init.d ./package/base-files/files/etc/uci-defaults
-cat > ./package/base-files/files/etc/init.d/fanctl <<'FANINIT'
-#!/bin/sh /etc/rc.common
-# fanctl: PWM fan thermal daemon
-START=99
-USE_PROCD=1
-start_service() {
-        procd_open_instance
-        procd_set_param command /bin/sh /usr/bin/fanctl
-        procd_set_param respawn 3600 5 0
-        procd_close_instance
-}
-FANINIT
-chmod +x ./package/base-files/files/etc/init.d/fanctl
-cat > ./package/base-files/files/etc/uci-defaults/98-fanctl-enable <<'FANEN'
-#!/bin/sh
-/etc/init.d/fanctl enable
-exit 0
-FANEN
 cat > ./package/base-files/files/etc/uci-defaults/99-phy-tempinfo <<'PHYTEMP'
 #!/bin/sh
 # tempinfo 追加 10G PHY 温度（RTL8261BE hwmon，name=*mdio*）；幂等，升级后自愈
@@ -311,6 +286,10 @@ case "$WRT_CONFIG" in
         # zteinfo 徽章层（节点名/频段/实时速率/在线时长，menu-carbon.js 数据源），
         # 全主题线统一编入；argon 线 adash 徽章同源
         echo "CONFIG_PACKAGE_zte-wifi=y" >> ./.config
+        # luci-app-fanctl（2026-12-05）：SBE1V1K 风扇调速独立包（Packages.sh 组装，
+        # v15 平滑斜坡+PHY 应急）。daemon 内置 compatible 机型检测，非 SBE1V1K 空载退出，
+        # 全 IPQ95XX 线编入无副作用。此前缺失此勾选导致镜像装配 no such package（#56 失败根因）
+        echo "CONFIG_PACKAGE_luci-app-fanctl=y" >> ./.config
         # 2026-11-18: daed 全面接管代理，openclash 移出固件（运行时也可 apk del）
         ;;
   MEDIATEK-S20P-*)
@@ -333,6 +312,8 @@ case "$WRT_CONFIG" in
         fi
         # zte-wifi（2026-11-29 Carbon 线回归）：全主题线统一编入（见 IPQ95XX 块注释）
         echo "CONFIG_PACKAGE_zte-wifi=y" >> ./.config
+        # luci-app-fanctl（2026-12-05）：SBE1V1K 主力线必编（同 IPQ95XX 块说明）
+        echo "CONFIG_PACKAGE_luci-app-fanctl=y" >> ./.config
         #设备定义剥无线包：ath12k 固件 blob + 校准数据。
         #DEVICE_PACKAGES 是镜像级依赖，config 负选项拦不住，必须改 .mk；
         #保留风扇/LED/RTL8261 万兆 PHY 四件套
