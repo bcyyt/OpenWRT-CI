@@ -293,6 +293,8 @@ case "$WRT_CONFIG" in
         # ledctl（2026-12-05）：SBE1V1K RGB 状态灯效（有网绿/无网黄/升级三色交替），
         # 非 SBE1V1K 无 RGB 灯 sysfs 时守护自动退出
         echo "CONFIG_PACKAGE_ledctl=y" >> ./.config
+        # phytool（2026-12-06）：wan 口 RTL8261BE LED 寄存器开机写入（全网常规分速语义）
+        echo "CONFIG_PACKAGE_phytool=y" >> ./.config
         # 2026-11-18: daed 全面接管代理，openclash 移出固件（运行时也可 apk del）
         ;;
   MEDIATEK-S20P-*)

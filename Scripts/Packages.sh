@@ -388,7 +388,7 @@ WRT_ROOT=$PWD
 LEDCTL_DIR="./package/bcyyt/ledctl"
 mkdir -p "$LEDCTL_DIR/files"
 cp "$GITHUB_WORKSPACE/Scripts/inject/ledctl.Makefile" "$LEDCTL_DIR/Makefile"
-for lf in ledctl-daemon ledctl-initd ledctl-config; do
+for lf in ledctl-daemon ledctl-initd ledctl-config ledctl-portleds; do
         cp "$GITHUB_WORKSPACE/Scripts/$lf" "$LEDCTL_DIR/files/$lf" || echo "ledctl: $lf missing"
 done
 WRT_ROOT=$PWD
