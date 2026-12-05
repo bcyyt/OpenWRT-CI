@@ -122,8 +122,8 @@ return L.view.extend({
 			function x(t) { return L + (t - lo) / (hi - lo) * (W - R - L); }
 			function y(p) { return H - B - (p - pmin) / (pmax - pmin) * (H - B - T); }
 
-			var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;max-width:660px;height:auto">';
-			svg += '<text x="' + (W-R+8) + '" y="' + T + '" font-size="10" fill="#888">RPM</text>';
+			var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;max-width:660px;height:auto;display:block">';
+			svg += '<text x="' + (W-R+6) + '" y="' + (T+12) + '" font-size="10" fill="#888">RPM</text>';
 			svg += '<text x="' + L + '" y="' + (T-4) + '" font-size="10" fill="#888">PWM</text>';
 			var pstep = Math.max(1, Math.round((pmax - pmin) / 5));
 			for (var p = pmin; p <= pmax; p += pstep) {
@@ -161,7 +161,6 @@ return L.view.extend({
 				} else {
 					var yy = y(pmin) + 14;
 					svg += '<polygon points="' + x(s.cur) + ',' + (yy-6) + ' ' + (x(s.cur)-4) + ',' + (yy+2) + ' ' + (x(s.cur)+4) + ',' + (yy+2) + '" fill="' + s.color + '"/>';
-					svg += '<text x="' + x(s.cur) + '" y="' + (yy+13) + '" font-size="9.5" fill="' + s.color + '" text-anchor="middle">' + s.name + ' ' + s.cur + '°</text>';
 				}
 			});
 			svg += '</svg>';
@@ -187,12 +186,12 @@ return L.view.extend({
 			if (temps[temps.length-1] !== hi) temps.push(hi);
 
 			function row(label, fn) {
-				var r = '<tr><td style="padding:2px 8px;font-weight:bold;white-space:nowrap">' + label + '</td>';
-				temps.forEach(function(t) { r += '<td style="padding:2px 8px;text-align:center">' + fn(t) + '</td>'; });
+				var r = '<tr><td style="padding:2px 5px;font-weight:bold;white-space:nowrap">' + label + '</td>';
+				temps.forEach(function(t) { r += '<td style="padding:2px 5px;text-align:center;white-space:nowrap">' + fn(t) + '</td>'; });
 				return r + '</tr>';
 			}
-			var h = '<table class="table" style="max-width:660px;margin-top:6px"><tr><td></td>';
-			temps.forEach(function(t) { h += '<td style="padding:2px 8px;text-align:center;color:#888">' + t + '°C</td>'; });
+			var h = '<table class="table" style="display:block;overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%;margin-top:6px;font-size:12px"><tr><td style="white-space:nowrap"></td>';
+			temps.forEach(function(t) { h += '<td style="padding:2px 5px;text-align:center;color:#888;white-space:nowrap">' + t + '°C</td>'; });
 			h += '</tr>';
 			h += row('CPU 转速', function(t) { return pwmToRpm(linPwm(t, cmin, cmax, pmin, pmax)); });
 			h += row('PHY 转速', function(t) { return pwmToRpm(linPwm(t, fmin, fmax, pmin, pmax)); });
@@ -204,7 +203,7 @@ return L.view.extend({
 			var localTbl = E('div', { 'id': '__fanctl_tbl' });
 			var wrap = E('div', { 'style': 'margin-top:1.2em' }, [
 				E('p', { 'class': 'cbi-section-description' },
-					'曲线预览（按当前填写值实时计算）：实线为 CPU / PHY 调速曲线，底部三角为 NSS / NAND / WiFi / SoC 监测温度；转速为 11 点实测标定二次拟合（±5% 估算）。'),
+					'曲线预览：实线为 CPU/PHY 调速曲线，▲三角为 NSS/NAND/WiFi/SoC 监测温度，转速为实测标定估算（±5%）。'),
 				localChart, localTbl
 			]);
 			node.appendChild(wrap);
@@ -212,7 +211,15 @@ return L.view.extend({
 			function refresh(root) {
 				var c = document.getElementById('__fanctl_chart') || localChart;
 				var t = document.getElementById('__fanctl_tbl') || localTbl;
-				if (c) c.innerHTML = buildChart(root || document);
+				if (c) {
+					var legend = '<div style="margin-top:4px;font-size:12px;line-height:1.7">监测：';
+					sensors.forEach(function(s) {
+						if (s.curve || s.cur === null) return;
+						legend += ' <span style="color:' + s.color + ';white-space:nowrap">▲' + s.name + ' ' + s.cur + '°C</span> &nbsp;';
+					});
+					legend += '</div>';
+					c.innerHTML = buildChart(root || document) + legend;
+				}
 				if (t) t.innerHTML = buildTable(root || document);
 			}
 
