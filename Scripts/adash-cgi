@@ -1,4 +1,5 @@
 #!/bin/sh
+# v4.53 变更（2026-12-05）：fan_rpm 锁定 SBE1V1K 专属——其他机型（MTK 等）一律返回空自动隐藏
 # adash v1.0 — 低 CPU 状态仪表盘后端（QCB-ARGON 线专用），fork 自 statusmon v4.49
 # 低 CPU 改造（2026-11-24）：
 #   ① 无常驻采样：statusppe worker（5s debugfs dump + ubus top）移除——
@@ -1341,6 +1342,11 @@ _sm_cpu_temp_now=$(_sm_now_temp)
 _sm_disk_temp_now=$(_sm_now_disk)
 # v4.51：PWM 风扇实时转速（hwmon name 含 fan 的 fan1_input，SBE1V1K 为 pwmfan）；无风扇返回空
 _sm_now_fan() {
+    # v4.53: fan_rpm 仅 SBE1V1K 报告（compatible 含 askey,sbe1v1k）；其他机型一律空，前端自动隐藏
+    case "$(tr '\0' ' ' < /proc/device-tree/compatible 2>/dev/null)" in
+    *askey,sbe1v1k*) ;;
+    *) echo ""; return ;;
+    esac
     local h t
     for h in /sys/class/hwmon/hwmon*; do
         [ -f "$h/name" ] || continue
