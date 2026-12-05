@@ -118,22 +118,22 @@ return L.view.extend({
 			if (pmax < pmin) pmax = pmin;
 
 			var lo = Math.min(cmin, fmin, 30) - 3, hi = Math.max(cmax, fmax) + 3;
-			var W = 660, H = 270, L = 44, R = 52, T = 16, B = 30;
+			var W = 700, H = 300, L = 64, R = 84, T = 20, B = 44;
 			function x(t) { return L + (t - lo) / (hi - lo) * (W - R - L); }
 			function y(p) { return H - B - (p - pmin) / (pmax - pmin) * (H - B - T); }
 
 			var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;max-width:660px;height:auto;display:block">';
-			svg += '<text x="' + (W-R+6) + '" y="' + (T+12) + '" font-size="10" fill="#888">RPM</text>';
-			svg += '<text x="' + L + '" y="' + (T-4) + '" font-size="10" fill="#888">PWM</text>';
+			svg += '<text x="' + (W-R+6) + '" y="' + (T+15) + '" font-size="15" fill="#888">RPM</text>';
+			svg += '<text x="' + L + '" y="' + (T-6) + '" font-size="15" fill="#888">PWM</text>';
 			var pstep = Math.max(1, Math.round((pmax - pmin) / 5));
 			for (var p = pmin; p <= pmax; p += pstep) {
 				svg += '<line x1="' + L + '" y1="' + y(p) + '" x2="' + (W-R) + '" y2="' + y(p) + '" stroke="#e8e8e8" stroke-width="1"/>';
-				svg += '<text x="' + (L-6) + '" y="' + (y(p)+4) + '" font-size="11" fill="#555" text-anchor="end">' + p + '</text>';
-				svg += '<text x="' + (W-R+6) + '" y="' + (y(p)+4) + '" font-size="10" fill="#888">' + pwmToRpm(p) + '</text>';
+				svg += '<text x="' + (L-6) + '" y="' + (y(p)+4) + '" font-size="16" fill="#555" text-anchor="end">' + p + '</text>';
+				svg += '<text x="' + (W-R+6) + '" y="' + (y(p)+4) + '" font-size="15" fill="#888">' + pwmToRpm(p) + '</text>';
 			}
 			var tstep = Math.max(1, Math.ceil((hi - lo) / 10));
 			for (var t = Math.ceil(lo); t <= hi; t += tstep) {
-				svg += '<text x="' + x(t) + '" y="' + (H-B+16) + '" font-size="11" fill="#555" text-anchor="middle">' + t + '°C</text>';
+				svg += '<text x="' + x(t) + '" y="' + (H-B+22) + '" font-size="16" fill="#555" text-anchor="middle">' + t + '°C</text>';
 			}
 			svg += '<line x1="' + L + '" y1="' + (H-B) + '" x2="' + (W-R) + '" y2="' + (H-B) + '" stroke="#999"/>';
 
@@ -147,7 +147,7 @@ return L.view.extend({
 				}
 				svg += '<polyline points="' + pts.join(' ') + '" fill="none" stroke="' + s.color + '" stroke-width="2.5"/>';
 				svg += '<circle cx="' + x(tmax) + '" cy="' + y(pmax) + '" r="3.5" fill="' + s.color + '"/>';
-				svg += '<text x="' + (x(tmax)-4) + '" y="' + (y(pmax)-8) + '" font-size="11" fill="' + s.color + '" text-anchor="end">' + s.name + ' ' + tmax + '°C满速</text>';
+				svg += '<text x="' + (x(tmax)-4) + '" y="' + (y(pmax)-9) + '" font-size="15" fill="' + s.color + '" text-anchor="end">' + s.name + ' ' + tmax + '°C满速</text>';
 			});
 
 			sensors.forEach(function(s) {
@@ -157,7 +157,7 @@ return L.view.extend({
 					var tmax = (s.k === 'cpu') ? cmax : fmax;
 					var cp = linPwm(s.cur, tmin, tmax, pmin, pmax);
 					svg += '<circle cx="' + x(s.cur) + '" cy="' + y(cp) + '" r="5" fill="' + s.color + '" stroke="#fff" stroke-width="1.5"/>';
-					svg += '<text x="' + x(s.cur) + '" y="' + (y(cp)-10) + '" font-size="11" fill="' + s.color + '" text-anchor="middle">' + s.cur.toFixed(1) + '°C</text>';
+					svg += '<text x="' + x(s.cur) + '" y="' + (y(cp)-11) + '" font-size="16" font-weight="bold" fill="' + s.color + '" text-anchor="middle">' + s.cur.toFixed(1) + '°C</text>';
 				} else {
 					var yy = y(pmin) + 14;
 					svg += '<polygon points="' + x(s.cur) + ',' + (yy-6) + ' ' + (x(s.cur)-4) + ',' + (yy+2) + ' ' + (x(s.cur)+4) + ',' + (yy+2) + '" fill="' + s.color + '"/>';
@@ -180,21 +180,21 @@ return L.view.extend({
 			if (pmax < pmin) pmax = pmin;
 
 			var lo = Math.min(cmin, fmin), hi = Math.max(cmax, fmax);
-			var step = Math.max(1, Math.ceil((hi - lo) / 8));
+			var step = Math.max(5, Math.ceil((hi - lo) / 5));
 			var temps = [];
-			for (var t = lo; t <= hi; t += step) temps.push(t);
+			for (var t = lo; t < hi; t += step) temps.push(t);
 			if (temps[temps.length-1] !== hi) temps.push(hi);
 
 			function row(label, fn) {
-				var r = '<tr><td style="padding:2px 5px;font-weight:bold;white-space:nowrap">' + label + '</td>';
-				temps.forEach(function(t) { r += '<td style="padding:2px 5px;text-align:center;white-space:nowrap">' + fn(t) + '</td>'; });
+				var r = '<tr><td style="padding:2px 3px;font-weight:bold;white-space:nowrap;font-size:12px">' + label + '</td>';
+				temps.forEach(function(t) { r += '<td style="padding:2px 3px;text-align:center;white-space:nowrap;font-size:12.5px">' + fn(t) + '</td>'; });
 				return r + '</tr>';
 			}
-			var h = '<table class="table" style="display:block;overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%;margin-top:6px;font-size:12px"><tr><td style="white-space:nowrap"></td>';
-			temps.forEach(function(t) { h += '<td style="padding:2px 5px;text-align:center;color:#888;white-space:nowrap">' + t + '°C</td>'; });
+			var h = '<table class="table" style="width:100%;max-width:660px;margin-top:6px"><tr><td style="padding:2px 3px;color:#888;font-size:12px">°C</td>';
+			temps.forEach(function(t) { h += '<td style="padding:2px 3px;text-align:center;color:#888;white-space:nowrap;font-size:12px">' + t + '</td>'; });
 			h += '</tr>';
-			h += row('CPU 转速', function(t) { return pwmToRpm(linPwm(t, cmin, cmax, pmin, pmax)); });
-			h += row('PHY 转速', function(t) { return pwmToRpm(linPwm(t, fmin, fmax, pmin, pmax)); });
+			h += row('CPU', function(t) { return pwmToRpm(linPwm(t, cmin, cmax, pmin, pmax)); });
+			h += row('PHY', function(t) { return pwmToRpm(linPwm(t, fmin, fmax, pmin, pmax)); });
 			return h + '</table>';
 		}
 
@@ -212,7 +212,7 @@ return L.view.extend({
 				var c = document.getElementById('__fanctl_chart') || localChart;
 				var t = document.getElementById('__fanctl_tbl') || localTbl;
 				if (c) {
-					var legend = '<div style="margin-top:4px;font-size:12px;line-height:1.7">监测：';
+					var legend = '<div style="margin-top:4px;font-size:13.5px;line-height:1.7">监测：';
 					sensors.forEach(function(s) {
 						if (s.curve || s.cur === null) return;
 						legend += ' <span style="color:' + s.color + ';white-space:nowrap">▲' + s.name + ' ' + s.cur + '°C</span> &nbsp;';
