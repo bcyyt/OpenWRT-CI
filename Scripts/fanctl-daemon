@@ -1,5 +1,5 @@
 #!/bin/sh
-# fanctl v15 (2026-12-05): 应急强制 255 真满速（5379RPM，不受 pwm_max 限制）；平滑斜坡同 v14
+# fanctl v15.1 (2026-12-05): 应急强制 255 真满速（5379RPM，不受 pwm_max 限制）；平滑斜坡同 v14
 #   平滑: 分段细斜坡（升温 d>=30→+12 / d>=12→+6 / d>=5→+2；降温 -4/-1）+ 默认 8s 周期
 #   应急: PHY >= phy_emerg°C 无视调速曲线，强制 PWM_MAX（硬保护线，覆盖任何 phy_max 设置）
 # v12: 调速通道 CPU+PHY（谁热跟谁）；NSS/NAND/WiFi/SoC 仅监测
@@ -43,7 +43,7 @@ CFG=/etc/config/fanctl
 STATUS=/tmp/fanctl_status
 cfg_mtime=$(md5sum $CFG 2>/dev/null | awk '{print $1}')
 logger -t fanctl "v15 started: fine-grained ramp + PHY emergency >=${PHY_EMERG}°C: CPU ${CPU_MIN}-${CPU_MAX} PHY ${PHY_MIN}-${PHY_MAX} -> PWM ${PWM_MIN}-${PWM_MAX} every ${INTERVAL}s, sensors: CPU/PHY/NSS/NAND/WiFi/SoC (hot-reload on)"
-cur=$(cat $PWM 2>/dev/null); cur=${cur:-0}
+read cur < $PWM 2>/dev/null; cur=${cur:-0}
 cnt=0
 set_pwm() { [ "$1" != "$cur" ] && { echo $1 > $PWM; case "$2" in *应急*) logger -t fanctl "PWM -> $1 ($2)";; esac; [ $(( $1 > cur ? $1-cur : cur-$1 )) -ge 2 ] && logger -t fanctl "PWM -> $1 ($2)"; cur=$1; } }
 map() {
@@ -63,8 +63,9 @@ while :; do
 	fi
 	cpu=0; phy=0; nss=0; nand=0; wifi=0; soc=0
 	for h in /sys/class/hwmon/hwmon*; do
-		t=$(cat $h/temp1_input 2>/dev/null) || continue
-		case "$(cat $h/name 2>/dev/null)" in
+		read t < $h/temp1_input 2>/dev/null || continue
+		read hname < $h/name 2>/dev/null
+		case "$hname" in
 			cpu*[-_]thermal)    [ "$t" -gt "$cpu" ]  && cpu=$t ;;
 			*mdio*)             [ "$t" -gt "$phy" ]  && phy=$t ;;
 			nss_*)              [ "$t" -gt "$nss" ]  && nss=$t ;;
@@ -73,7 +74,7 @@ while :; do
 			cpuss*|top_glue*)   [ "$t" -gt "$soc" ]  && soc=$t ;;
 		esac
 	done
-	rpm=$(cat $RPMF 2>/dev/null); rpm=${rpm:-0}
+	read rpm < $RPMF 2>/dev/null; rpm=${rpm:-0}
 	echo "cpu=$((cpu/1000)) phy=$((phy/1000)) nss=$((nss/1000)) nand=$((nand/1000)) wifi=$((wifi/1000)) soc=$((soc/1000)) pwm=$cur rpm=$rpm" > $STATUS 2>/dev/null
 	bt=0; btag="idle"
 	if [ "$cpu" -gt 0 ]; then

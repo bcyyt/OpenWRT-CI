@@ -1,5 +1,5 @@
 #!/bin/sh
-# ledctl v2.1 (2026-12-05): SBE1V1K RGB 状态灯 + 2.5G 网口分速灯
+# ledctl v2.3 (2026-12-05): SBE1V1K RGB 状态灯 + 2.5G 网口分速灯
 # 状态灯: 开机=蓝(内核) 有网=绿 无网=黄 升级=三色交替 故障=红(内核)
 # 网口灯(QCA8081 2.5G, 黄/绿): 链路>=2.5G=绿常亮+黄流量闪; <2.5G=黄常亮; 无链路=灭
 # (固件无 kmod-ledtrig-netdev, 纯软件轮询 500ms)
@@ -44,9 +44,9 @@ anim() {
 	while :; do
 		# 孤儿保护：主守护已死且无 sysupgrade（异常残留场景）则退出，防白灯
 		pidof sysupgrade >/dev/null 2>&1 || pgrep -f '/usr/bin/ledctl$' >/dev/null 2>&1 || exit 0
-		set_color 255 0 0; sleep 0.4
-		set_color 0 255 0; sleep 0.4
-		set_color 0 0 255; sleep 0.4
+		set_color 255 0 0; sleep 1
+		set_color 0 255 0; sleep 1
+		set_color 0 0 255; sleep 1
 	done
 }
 
@@ -69,37 +69,48 @@ FAIL=0
 TICK=0
 LAST_BYTES=0
 TOGGLE=0
-LAN_TICK=0
+# 上次输出缓存（值不变不写 sysfs, 降 CPU）
+L_G=-1; L_Y=-1; S_R=-1; S_G=-1; S_B=-1
+lan_out() { # g y (带缓存)
+	[ "$1" = "$L_G" ] && [ "$2" = "$L_Y" ] && return 0
+	set_lan "$1" "$2"; L_G=$1; L_Y=$2
+}
+color_out() { # r g b (带缓存)
+	[ "$1" = "$S_R" ] && [ "$2" = "$S_G" ] && [ "$3" = "$S_B" ] && return 0
+	set_color "$1" "$2" "$3"; S_R=$1; S_G=$2; S_B=$3
+}
 while :; do
 	TICK=$((TICK+1))
 	# 状态灯: 每 INTERVAL 秒
-	if [ $((TICK % (INTERVAL * 2))) -eq 1 ]; then
+	if [ $((TICK % INTERVAL)) -eq 1 ]; then
 		if net_ok; then
 			FAIL=0
-			set_color 0 255 0
+			color_out 0 255 0
 		else
 			FAIL=$((FAIL+1))
-			[ "$FAIL" -ge 2 ] && set_color 255 255 0
+			[ "$FAIL" -ge 2 ] && color_out 255 255 0
 		fi
 	fi
-	# 网口灯: 每 500ms
+	# 网口灯: 每 500ms (read 内建, 无 fork cat)
 	if [ -d "$NS" ]; then
-		STATE=$(cat "$NS/operstate" 2>/dev/null)
-		SPEED=$(cat "$NS/speed" 2>/dev/null || echo 0)
-		BYTES=$(( ($(cat "$NS/statistics/tx_bytes" 2>/dev/null || echo 0) + $(cat "$NS/statistics/rx_bytes" 2>/dev/null || echo 0)) ))
+		read STATE < "$NS/operstate" 2>/dev/null || STATE=down
+		read SPEED < "$NS/speed" 2>/dev/null || SPEED=0
+		read TXB < "$NS/statistics/tx_bytes" 2>/dev/null || TXB=0
+		read RXB < "$NS/statistics/rx_bytes" 2>/dev/null || RXB=0
+		BYTES=$((TXB + RXB))
 		if [ "$STATE" != "up" ] || [ "$SPEED" = "-" ] || [ "$SPEED" -le 0 ] 2>/dev/null; then
-			set_lan 0 0
+			lan_out 0 0
 		elif [ "$SPEED" -ge 2500 ] 2>/dev/null; then
 			if [ "$BYTES" != "$LAST_BYTES" ]; then
 				TOGGLE=$((1 - TOGGLE))
 			else
 				TOGGLE=0
 			fi
-			set_lan 1 "$TOGGLE"
+			lan_out 1 "$TOGGLE"
 		else
-			set_lan 0 1
+			lan_out 0 1
 		fi
 		LAST_BYTES=$BYTES
 	fi
-	sleep 0.5
+	sleep 1
 done
