@@ -118,7 +118,7 @@ return L.view.extend({
 			if (pmax < pmin) pmax = pmin;
 
 			var lo = Math.min(cmin, fmin, 30) - 3, hi = Math.max(cmax, fmax) + 3;
-			var W = 720, H = 310, L = 70, R = 102, T = 24, B = 48;
+			var W = 720, H = 360, L = 70, R = 102, T = 74, B = 48;
 			function x(t) { return L + (t - lo) / (hi - lo) * (W - R - L); }
 			function y(p) { return H - B - (p - pmin) / (pmax - pmin) * (H - B - T); }
 
@@ -194,12 +194,12 @@ return L.view.extend({
 			if (temps[temps.length-1] !== hi) temps.push(hi);
 
 			function row(label, fn) {
-				var r = '<tr><td style="padding:2px 3px;font-weight:bold;white-space:nowrap;font-size:12px">' + label + '</td>';
-				temps.forEach(function(t) { r += '<td style="padding:2px 3px;text-align:center;white-space:nowrap;font-size:12.5px">' + fn(t) + '</td>'; });
+				var r = '<tr><td style="padding:4px 2px;font-weight:bold;white-space:nowrap;font-size:12px;border-bottom:1px solid #eee">' + label + '</td>';
+				temps.forEach(function(t) { r += '<td style="padding:4px 2px;text-align:center;white-space:nowrap;font-size:12.5px;border-bottom:1px solid #eee">' + fn(t) + '</td>'; });
 				return r + '</tr>';
 			}
-			var h = '<table class="table" style="width:100%;max-width:660px;margin-top:6px"><tr><td style="padding:2px 3px;color:#888;font-size:12px">°C</td>';
-			temps.forEach(function(t) { h += '<td style="padding:2px 3px;text-align:center;color:#888;white-space:nowrap;font-size:12px">' + t + '</td>'; });
+			var h = '<table style="width:100%;max-width:660px;table-layout:fixed;border-collapse:collapse;margin-top:6px"><tr><td style="padding:3px 2px;color:#888;font-size:12px;width:34px">°C</td>';
+			temps.forEach(function(t) { h += '<td style="padding:3px 2px;text-align:center;color:#888;font-size:12px;border-bottom:1px solid #ddd">' + t + '</td>'; });
 			h += '</tr>';
 			h += row('CPU', function(t) { return pwmToRpm(linPwm(t, cmin, cmax, pmin, pmax)); });
 			h += row('PHY', function(t) { return pwmToRpm(linPwm(t, fmin, fmax, pmin, pmax)); });
