@@ -13,7 +13,11 @@ on:
   push:
     branches: main
     paths:
+      #fanctl 系列（SBE1V1K 风扇调速）不触发本线：MTK 平台无此硬件，
+      #包也不进 MTK 固件（Config 未选 luci-app-fanctl），避免白跑
       - 'Scripts/**'
+      - '!Scripts/fanctl*'
+      - '!Scripts/inject/fanctl*'
       - '.github/workflows/MTK-CARBON.yml'
       - '.github/workflows/WRT-CORE.yml'
   #手动编译
