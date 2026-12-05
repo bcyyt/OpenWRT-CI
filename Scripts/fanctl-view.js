@@ -122,7 +122,7 @@ return L.view.extend({
 			function x(t) { return L + (t - lo) / (hi - lo) * (W - R - L); }
 			function y(p) { return H - B - (p - pmin) / (pmax - pmin) * (H - B - T); }
 
-			var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;max-width:660px;height:auto;display:block">';
+			var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;display:block">';
 			svg += '<text x="' + (W-R+6) + '" y="' + (T+17) + '" font-size="18" fill="#888">RPM</text>';
 			svg += '<text x="' + L + '" y="' + (T-7) + '" font-size="18" fill="#888">PWM</text>';
 			var pstep = Math.max(1, Math.round((pmax - pmin) / 5));
@@ -198,7 +198,7 @@ return L.view.extend({
 				temps.forEach(function(t) { r += '<td style="padding:4px 2px;text-align:center;white-space:nowrap;font-size:12.5px;border-bottom:1px solid #eee">' + fn(t) + '</td>'; });
 				return r + '</tr>';
 			}
-			var h = '<table style="width:100%;max-width:660px;table-layout:fixed;border-collapse:collapse;margin-top:6px"><tr><td style="padding:3px 2px;color:#888;font-size:12px;width:34px">°C</td>';
+			var h = '<table style="width:100%;table-layout:fixed;border-collapse:collapse;margin-top:6px"><tr><td style="padding:3px 2px;color:#888;font-size:12px;width:34px">°C</td>';
 			temps.forEach(function(t) { h += '<td style="padding:3px 2px;text-align:center;color:#888;font-size:12px;border-bottom:1px solid #ddd">' + t + '</td>'; });
 			h += '</tr>';
 			h += row('CPU', function(t) { return pwmToRpm(linPwm(t, cmin, cmax, pmin, pmax)); });
