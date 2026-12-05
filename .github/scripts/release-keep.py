@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 bcyyt
 #
-# Release 精简：4 条编译线每线只保留 2 个最新固件 Release
+# Release 精简：6 条编译线每线只保留 1 个最新固件 Release（含 carbon 线，2026-12-05 补齐）
 # 规则：每条线内先保住"每个配置各 1 个最新"（防止某配置被清零），
 #       再按时间倒序补足到 2 个；其余 Release 连同 tag 一并删除。
 # 依赖：环境变量 GH_TOKEN（需 repo 删除权限）、GITHUB_REPOSITORY
@@ -17,7 +17,7 @@ import urllib.request
 API = "https://api.github.com"
 REPO = os.environ.get("GITHUB_REPOSITORY", "bcyyt/OpenWRT-CI")
 TOKEN = os.environ.get("GH_TOKEN", "")
-KEEP_PER_LINE = 2
+KEEP_PER_LINE = 1
 
 # 线归属：tag 前缀 → 编译线（与 .github/workflows/*.yml 的 matrix 对应）
 LINE_RULES = [
@@ -25,6 +25,8 @@ LINE_RULES = [
     ("QCB-ALL",      re.compile(r"^IPQ95XX(-WIFI-NO)?-VIKINGYFY-owrt-vantage-")),
     ("MTK-S20P-612", re.compile(r"^MEDIATEK-S20P-WIFI-NO-chasey-dev-25\.12-argon-")),
     ("MTK-ALL",      re.compile(r"^MEDIATEK-(WIFI-YES|WIFI-NO)-VIKINGYFY-owrt-vantage-")),
+    ("QCB-CARBON",   re.compile(r"^IPQ95XX(-WIFI-NO)?-VIKINGYFY-owrt-carbon-")),
+    ("MTK-CARBON",   re.compile(r"^MEDIATEK-(WIFI-YES|WIFI-NO)-VIKINGYFY-owrt-carbon-")),
 ]
 
 # 配置子组：去掉尾部时间戳后即配置前缀
