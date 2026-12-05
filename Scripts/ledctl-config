@@ -1,0 +1,5 @@
+config ledctl 'led'
+	option enabled '1'
+	option interval '10'
+	option ping1 '223.5.5.5'
+	option ping2 '119.29.29.29'

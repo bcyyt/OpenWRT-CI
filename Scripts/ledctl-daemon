@@ -1,0 +1,70 @@
+#!/bin/sh
+# ledctl v1 (2026-12-05): SBE1V1K RGB 状态灯效守护
+#   开机=蓝（内核 led-boot alias，本守护启动前接管）
+#   正常联网=绿（PWM 绿 255）
+#   未联网=黄（PWM 红+绿 255 混光）
+#   升级=三色交替（sysupgrade 检测后分离进程轮播红绿蓝）
+#   故障(failsafe)=红（内核 led-failsafe alias，不经本守护）
+CFG=/etc/config/ledctl
+_g() { uci -q get "ledctl.led.$1" 2>/dev/null; }
+INTERVAL=$(_g interval); INTERVAL=${INTERVAL:-10}
+PING1=$(_g ping1); PING1=${PING1:-223.5.5.5}
+PING2=$(_g ping2); PING2=${PING2:-119.29.29.29}
+
+LB=/sys/class/leds
+LR="$LB/red:status"
+LG="$LB/green:status"
+LB="$LB/blue:status"
+
+set_color() { # r g b (0-255)
+	echo none > "$LR/trigger" 2>/dev/null
+	echo none > "$LG/trigger" 2>/dev/null
+	echo none > "$LB/trigger" 2>/dev/null
+	echo "$1" > "$LR/brightness" 2>/dev/null
+	echo "$2" > "$LG/brightness" 2>/dev/null
+	echo "$3" > "$LB/brightness" 2>/dev/null
+}
+
+net_ok() {
+	ping -W 3 -c 1 "$PING1" >/dev/null 2>&1 && return 0
+	ping -W 3 -c 1 "$PING2" >/dev/null 2>&1 && return 0
+	return 1
+}
+
+anim() {
+	while :; do
+		set_color 255 0 0; sleep 0.4
+		set_color 0 255 0; sleep 0.4
+		set_color 0 0 255; sleep 0.4
+	done
+}
+
+on_term() {
+	# sysupgrade 关停服务前 TERM 本守护：检测到升级进程则放三色交替分离进程
+	if pidof sysupgrade >/dev/null 2>&1; then
+		setsid /bin/sh /usr/bin/ledctl -anim >/dev/null 2>&1 &
+	fi
+	exit 0
+}
+trap on_term TERM INT
+
+[ "$1" = "-anim" ] && anim
+
+# 无 RGB 状态灯平台直接退出（SBE1V1K 专属）
+[ -d "$LR" ] && [ -d "$LG" ] && [ -d "$LB" ] || { logger -t ledctl "no rgb status leds, exit"; exit 0; }
+
+[ "$(_g enabled)" = "0" ] && exit 0
+
+logger -t ledctl "started: online=green offline=yellow(ping $PING1/$PING2 every ${INTERVAL}s), upgrade=rgb-cycle, failsafe=red(kernel)"
+
+FAIL=0
+while :; do
+	if net_ok; then
+		FAIL=0
+		set_color 0 255 0
+	else
+		FAIL=$((FAIL+1))
+		[ "$FAIL" -ge 2 ] && set_color 255 255 0
+	fi
+	sleep "$INTERVAL" & wait $!
+done

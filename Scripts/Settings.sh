@@ -290,6 +290,9 @@ case "$WRT_CONFIG" in
         # v15 平滑斜坡+PHY 应急）。daemon 内置 compatible 机型检测，非 SBE1V1K 空载退出，
         # 全 IPQ95XX 线编入无副作用。此前缺失此勾选导致镜像装配 no such package（#56 失败根因）
         echo "CONFIG_PACKAGE_luci-app-fanctl=y" >> ./.config
+        # ledctl（2026-12-05）：SBE1V1K RGB 状态灯效（有网绿/无网黄/升级三色交替），
+        # 非 SBE1V1K 无 RGB 灯 sysfs 时守护自动退出
+        echo "CONFIG_PACKAGE_ledctl=y" >> ./.config
         # 2026-11-18: daed 全面接管代理，openclash 移出固件（运行时也可 apk del）
         ;;
   MEDIATEK-S20P-*)
@@ -314,6 +317,8 @@ case "$WRT_CONFIG" in
         echo "CONFIG_PACKAGE_zte-wifi=y" >> ./.config
         # luci-app-fanctl（2026-12-05）：SBE1V1K 主力线必编（同 IPQ95XX 块说明）
         echo "CONFIG_PACKAGE_luci-app-fanctl=y" >> ./.config
+        # ledctl（2026-12-05）：RGB 状态灯效，WIFI-NO 主力线必编
+        echo "CONFIG_PACKAGE_ledctl=y" >> ./.config
         #设备定义剥无线包：ath12k 固件 blob + 校准数据。
         #DEVICE_PACKAGES 是镜像级依赖，config 负选项拦不住，必须改 .mk；
         #保留风扇/LED/RTL8261 万兆 PHY 四件套

@@ -384,6 +384,18 @@ WRT_ROOT=$PWD
         && echo "fanctl Makefile syntax: OK" \
         || { echo "fanctl Makefile syntax FAILED:"; head -5 /tmp/fanctl_syntax.err; }
 
+#===ledctl（SBE1V1K RGB 状态灯效，2026-12-05）：开机=蓝(内核)/有网=绿/无网=黄/升级=三色交替/故障=红(内核)===
+LEDCTL_DIR="./package/bcyyt/ledctl"
+mkdir -p "$LEDCTL_DIR/files"
+cp "$GITHUB_WORKSPACE/Scripts/inject/ledctl.Makefile" "$LEDCTL_DIR/Makefile"
+for lf in ledctl-daemon ledctl-initd ledctl-config; do
+        cp "$GITHUB_WORKSPACE/Scripts/$lf" "$LEDCTL_DIR/files/$lf" || echo "ledctl: $lf missing"
+done
+WRT_ROOT=$PWD
+(cd "$LEDCTL_DIR" && make --no-print-directory -f Makefile TOPDIR="$WRT_ROOT" INCLUDE_DIR="$WRT_ROOT/include" -n >/dev/null 2>/tmp/ledctl_syntax.err) \
+        && echo "ledctl Makefile syntax: OK" \
+        || { echo "ledctl Makefile syntax FAILED:"; head -5 /tmp/ledctl_syntax.err; }
+
 #===bcyyt-base（首启固化设置，2026-12-01 实机验证状态同步）===
 # LuCI 仅内网 80（防御性摘除任何 uhttpd 2000 监听——新版 iptv-auth 用自身独立监听接管 2000，
 # 不经 uhttpd、不进 LuCI）+ IPTV 外网端口（23234/554/2000）WAN 入站放行；
