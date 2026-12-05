@@ -1,10 +1,10 @@
 #!/bin/sh
-# fanctl (2026-12-05 v6): PWM fan thermal daemon - SBE1V1K 专属
-# v6 机型锁定: 开机即检 device-tree compatible，非 askey,sbe1v1k（MTK 等其他平台）直接退出。
-#              风扇控制全套（三档阶梯 + PHY 哨兵）仅 SBE1V1K 生效，其他固件注入后空跑退出。
-# 三档阶梯: CPU <55°C→50(~1300RPM) / 55-64°C→75(~1900RPM) / >=65°C→100(~2600RPM)，降档滞后3°C
-# PHY 哨兵: 10G PHY(RTL8261BE, FCC 拆机实锤无散热片) >=85°C 强制满速，<78°C 解除（滞回7°C）
-#           实机验证: 2026-12-05 phy-hot 触发 -> PWM 100 / 2454RPM，回落正常
+# fanctl (2026-12-05 v7): PWM fan daemon - SBE1V1K 平滑无级调速（动态定位 hwmon，无风扇平台静默退出）
+# v7: 三档阶梯 -> 50-100 连续调节。实测 PWM-转速线性: 50→1270 / 70→1773 / 100→2451 RPM
+#     目标: CPU 50-65°C 线性映射 50-100；死区防抖（升≤4/降≤5 不动）；步进限幅（升≤10/降≤5 每周期）
+#     渐变实机验证: 爬升 +10/周期, 缓降 -5/周期, 目标随温度连续微调
+# 机型锁(v6): 仅 askey,sbe1v1k 生效，MTK 等其他平台注入后直接退出
+# PHY 哨兵: 10G PHY(RTL8261BE 无散热片) >=85°C 强制 100，<78°C 解除（滞回 7°C）
 case "$(tr '\0' ' ' < /proc/device-tree/compatible 2>/dev/null)" in
 *askey,sbe1v1k*) ;;
 *) exit 0 ;;
@@ -20,7 +20,7 @@ done
 [ -n "$PWM" ] && [ -f "$PWM" ] || exit 0
 cur=$(cat $PWM 2>/dev/null)
 cur=${cur:-0}
-set_pwm() { [ "$1" != "$cur" ] && { echo $1 > $PWM; cur=$1; logger -t fanctl "PWM $2 -> $1 ($3)"; } }
+set_pwm() { [ "$1" != "$cur" ] && { echo $1 > $PWM; cur=$1; logger -t fanctl "PWM -> $1 ($2)"; } }
 while :; do
         max=0
         for z in /sys/class/thermal/thermal_zone*; do
@@ -33,11 +33,19 @@ while :; do
         done
         phy=0
         [ -n "$PHY" ] && phy=$(cat $PHY 2>/dev/null || echo 0)
-        if   [ "$phy" -ge 85000 ]; then set_pwm 100 phy-hot "PHY $((phy/1000))°C"
-        elif [ "$phy" -ge 78000 ] && [ "$cur" -eq 100 ]; then :
-        elif [ $max -ge 65000 ]; then set_pwm 100 high "CPU $((max/1000))°C"
-        elif [ $max -ge 55000 ]; then [ "$cur" -le 75 ] || [ "$max" -lt 58000 ] && set_pwm 75 warm "CPU $((max/1000))°C"
-        else                          [ "$cur" -le 50 ] || [ "$max" -lt 52000 ] && set_pwm 50 idle "CPU $((max/1000))°C"
+        if   [ $max -le 50000 ]; then tgt=50;  tag="CPU $((max/1000))°C idle"
+        elif [ $max -ge 65000 ]; then tgt=100; tag="CPU $((max/1000))°C high"
+        else tgt=$(( 50 + (max-50000)/300 )); tag="CPU $((max/1000))°C auto"
         fi
+        if   [ "$phy" -ge 85000 ]; then tgt=100; tag="PHY $((phy/1000))°C phy-hot"
+        elif [ "$phy" -ge 78000 ] && [ "$cur" -eq 100 ]; then tgt=100; tag="PHY $((phy/1000))°C phy-hold"
+        fi
+        d=$((tgt-cur))
+        if   [ $d -gt 0 ] && [ $d -le 4 ]; then d=0
+        elif [ $d -lt 0 ] && [ $d -ge -5 ]; then d=0
+        elif [ $d -gt 10 ]; then d=10
+        elif [ $d -lt -5 ]; then d=-5
+        fi
+        [ $d -ne 0 ] && set_pwm $((cur+d)) "$tag"
         sleep 15
 done
