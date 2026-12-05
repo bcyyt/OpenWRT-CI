@@ -1,10 +1,10 @@
 #!/bin/sh
-# fanctl (2026-12-05 v7): PWM fan daemon - SBE1V1K 平滑无级调速（动态定位 hwmon，无风扇平台静默退出）
-# v7: 三档阶梯 -> 50-100 连续调节。实测 PWM-转速线性: 50→1270 / 70→1773 / 100→2451 RPM
-#     目标: CPU 50-65°C 线性映射 50-100；死区防抖（升≤4/降≤5 不动）；步进限幅（升≤10/降≤5 每周期）
-#     渐变实机验证: 爬升 +10/周期, 缓降 -5/周期, 目标随温度连续微调
+# fanctl (2026-12-05 v8): PWM fan daemon - SBE1V1K 双源平滑无级调速（动态定位 hwmon，无风扇平台静默退出）
+# v8: 新增 PHY 调速源（50°C 起步, 85°C 满速）——CPU/PHY 各自线性映射后取最大，谁热跟谁
+#     CPU 通道: 50-65°C -> 50-100（每 0.3°C = 1%）
+#     PHY 通道: 50-85°C -> 50-100（每 0.7°C = 1%，万兆 RTL8261BE）；85°C 即满速，原哨兵被线性顶点取代
+# 平滑(v7): 死区防抖（升≤4/降≤5）+ 步进限幅（升≤10/降≤5 每周期），实机渐变验证通过
 # 机型锁(v6): 仅 askey,sbe1v1k 生效，MTK 等其他平台注入后直接退出
-# PHY 哨兵: 10G PHY(RTL8261BE 无散热片) >=85°C 强制 100，<78°C 解除（滞回 7°C）
 case "$(tr '\0' ' ' < /proc/device-tree/compatible 2>/dev/null)" in
 *askey,sbe1v1k*) ;;
 *) exit 0 ;;
@@ -33,13 +33,15 @@ while :; do
         done
         phy=0
         [ -n "$PHY" ] && phy=$(cat $PHY 2>/dev/null || echo 0)
-        if   [ $max -le 50000 ]; then tgt=50;  tag="CPU $((max/1000))°C idle"
-        elif [ $max -ge 65000 ]; then tgt=100; tag="CPU $((max/1000))°C high"
-        else tgt=$(( 50 + (max-50000)/300 )); tag="CPU $((max/1000))°C auto"
+        if   [ $max -le 50000 ]; then ct=50;  ctag="CPU $((max/1000))°C idle"
+        elif [ $max -ge 65000 ]; then ct=100; ctag="CPU $((max/1000))°C high"
+        else ct=$(( 50 + (max-50000)/300 )); ctag="CPU $((max/1000))°C auto"
         fi
-        if   [ "$phy" -ge 85000 ]; then tgt=100; tag="PHY $((phy/1000))°C phy-hot"
-        elif [ "$phy" -ge 78000 ] && [ "$cur" -eq 100 ]; then tgt=100; tag="PHY $((phy/1000))°C phy-hold"
+        if   [ "$phy" -le 50000 ]; then pt=50;  ptag="PHY $((phy/1000))°C idle"
+        elif [ "$phy" -ge 85000 ]; then pt=100; ptag="PHY $((phy/1000))°C hot"
+        else pt=$(( 50 + (phy-50000)/700 )); ptag="PHY $((phy/1000))°C auto"
         fi
+        if [ "$pt" -gt "$ct" ]; then tgt=$pt; tag=$ptag; else tgt=$ct; tag=$ctag; fi
         d=$((tgt-cur))
         if   [ $d -gt 0 ] && [ $d -le 4 ]; then d=0
         elif [ $d -lt 0 ] && [ $d -ge -5 ]; then d=0
