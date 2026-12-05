@@ -1,10 +1,14 @@
 #!/bin/sh
-# fanctl (2026-12-05 v5): PWM fan thermal daemon - SBE1V1K 实机验证
-# 三档阶梯（用户定档 50/75/100）+ 10G PHY 哨兵，动态定位 hwmon，无风扇平台静默退出
-# CPU 档位: <55°C→50(~1300RPM) / 55-64°C→75(~1900RPM) / >=65°C→100(~2600RPM)
-# 滞回: 升档即时；降档需温度回落至升档线-3°C（58/52）
-# PHY 哨兵: 10G PHY(RTL8261BE) >=85°C 强制 PWM 100 满速，<78°C 解除（滞回 7°C）
-#   （FCC 拆机实测 PHY 无散热片裸奔，哨兵兜底夏天高温场景；已实机验证触发）
+# fanctl (2026-12-05 v6): PWM fan thermal daemon - SBE1V1K 专属
+# v6 机型锁定: 开机即检 device-tree compatible，非 askey,sbe1v1k（MTK 等其他平台）直接退出。
+#              风扇控制全套（三档阶梯 + PHY 哨兵）仅 SBE1V1K 生效，其他固件注入后空跑退出。
+# 三档阶梯: CPU <55°C→50(~1300RPM) / 55-64°C→75(~1900RPM) / >=65°C→100(~2600RPM)，降档滞后3°C
+# PHY 哨兵: 10G PHY(RTL8261BE, FCC 拆机实锤无散热片) >=85°C 强制满速，<78°C 解除（滞回7°C）
+#           实机验证: 2026-12-05 phy-hot 触发 -> PWM 100 / 2454RPM，回落正常
+case "$(tr '\0' ' ' < /proc/device-tree/compatible 2>/dev/null)" in
+*askey,sbe1v1k*) ;;
+*) exit 0 ;;
+esac
 PWM=""
 PHY=""
 for h in /sys/class/hwmon/hwmon*; do
