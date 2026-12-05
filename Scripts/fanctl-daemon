@@ -1,5 +1,8 @@
 #!/bin/sh
-# fanctl v12 (2026-12-05): 调速通道 CPU+PHY（谁热跟谁）；NSS/NAND/WiFi/SoC 仅监测
+# fanctl v14 (2026-12-05): 转速平滑修复 + PHY 应急温度可配置（uci: fanctl.fan.phy_emerg，默认 80，0=禁用）
+#   平滑: 分段细斜坡（升温 d>=30→+12 / d>=12→+6 / d>=5→+2；降温 -4/-1）+ 默认 8s 周期
+#   应急: PHY >= phy_emerg°C 无视调速曲线，强制 PWM_MAX（硬保护线，覆盖任何 phy_max 设置）
+# v12: 调速通道 CPU+PHY（谁热跟谁）；NSS/NAND/WiFi/SoC 仅监测
 # 全部传感器按 hwmon name 聚合（重启编号漂移安全）；状态文件 /tmp/fanctl_status 供 LuCI 一次读取
 # PWM 真满速 255=5370RPM；UCI 参数化 + md5 热重载(<=60s)
 [ -f /lib/functions.sh ] || exit 1
@@ -9,13 +12,15 @@ config_get_bool ENABLED fan enabled 1
 [ "$ENABLED" = "1" ] || exit 0
 num() { case "$2" in ''|*[!0-9]*) echo "$3";; *) echo "$2";; esac; }
 _get() { config_get "$1" fan "$2" "$3"; }
-_get v_interval interval 15; INTERVAL=$(num x "$v_interval" 15)
+_get v_interval interval 8; INTERVAL=$(num x "$v_interval" 8)
 _get v_pwm_min pwm_min 50; PWM_MIN=$(num x "$v_pwm_min" 50)
 _get v_pwm_max pwm_max 255; PWM_MAX=$(num x "$v_pwm_max" 255)
 _get v_cpu_min cpu_min 50; CPU_MIN=$(num x "$v_cpu_min" 50)
 _get v_cpu_max cpu_max 70; CPU_MAX=$(num x "$v_cpu_max" 70)
 _get v_phy_min phy_min 50; PHY_MIN=$(num x "$v_phy_min" 50)
 _get v_phy_max phy_max 75; PHY_MAX=$(num x "$v_phy_max" 75)
+_get v_phy_emerg phy_emerg 80; PHY_EMERG=$(num x "$v_phy_emerg" 80)
+if [ "$PHY_EMERG" -eq 0 ]; then :; elif [ "$PHY_EMERG" -ge 60 ] && [ "$PHY_EMERG" -le 120 ]; then :; else PHY_EMERG=80; fi
 [ "$PWM_MIN" -ge 1 ] && [ "$PWM_MIN" -le 255 ] || PWM_MIN=50
 [ "$PWM_MAX" -ge "$PWM_MIN" ] && [ "$PWM_MAX" -le 255 ] || PWM_MAX=255
 [ "$CPU_MAX" -gt "$CPU_MIN" ] || { CPU_MIN=50; CPU_MAX=70; }
@@ -37,10 +42,10 @@ done
 CFG=/etc/config/fanctl
 STATUS=/tmp/fanctl_status
 cfg_mtime=$(md5sum $CFG 2>/dev/null | awk '{print $1}')
-logger -t fanctl "v12 started: CPU ${CPU_MIN}-${CPU_MAX} PHY ${PHY_MIN}-${PHY_MAX} -> PWM ${PWM_MIN}-${PWM_MAX} every ${INTERVAL}s, sensors: CPU/PHY/NSS/NAND/WiFi/SoC (hot-reload on)"
+logger -t fanctl "v14 started: fine-grained ramp + PHY emergency >=${PHY_EMERG}°C: CPU ${CPU_MIN}-${CPU_MAX} PHY ${PHY_MIN}-${PHY_MAX} -> PWM ${PWM_MIN}-${PWM_MAX} every ${INTERVAL}s, sensors: CPU/PHY/NSS/NAND/WiFi/SoC (hot-reload on)"
 cur=$(cat $PWM 2>/dev/null); cur=${cur:-0}
 cnt=0
-set_pwm() { [ "$1" != "$cur" ] && { echo $1 > $PWM; cur=$1; logger -t fanctl "PWM -> $1 ($2)"; } }
+set_pwm() { [ "$1" != "$cur" ] && { echo $1 > $PWM; case "$2" in *应急*) logger -t fanctl "PWM -> $1 ($2)";; esac; [ $(( $1 > cur ? $1-cur : cur-$1 )) -ge 2 ] && logger -t fanctl "PWM -> $1 ($2)"; cur=$1; } }
 map() {
 	if   [ "$1" -le $(( $2*1000 )) ]; then echo $PWM_MIN
 	elif [ "$1" -ge $(( $3*1000 )) ]; then echo $PWM_MAX
@@ -77,11 +82,18 @@ while :; do
 	if [ "$phy" -gt 0 ]; then
 		p=$(map "$phy" "$PHY_MIN" "$PHY_MAX"); if [ "$p" -gt "$bt" ]; then bt=$p; btag="PHY $((phy/1000))°C"; fi
 	fi
+	# PHY 应急线: >= phy_emerg°C 强制满速（无视曲线；0=禁用）
+	if [ "$PHY_EMERG" -gt 0 ] && [ "$phy" -ge $(( PHY_EMERG * 1000 )) ]; then
+		bt=$PWM_MAX; btag="PHY $((phy/1000))°C 应急满速"
+	fi
 	d=$((bt-cur))
-	if   [ $d -gt 0 ] && [ $d -le 4 ]; then d=0
-	elif [ $d -lt 0 ] && [ $d -ge -5 ]; then d=0
-	elif [ $d -gt 10 ]; then d=10
-	elif [ $d -lt -5 ]; then d=-5
+	if   [ $d -gt 0 ] && [ $d -le 3 ]; then d=0
+	elif [ $d -lt 0 ] && [ $d -ge -3 ]; then d=0
+	elif [ $d -ge 30 ]; then d=12
+	elif [ $d -ge 12 ]; then d=6
+	elif [ $d -ge 5 ]; then d=2
+	elif [ $d -le -15 ]; then d=-4
+	elif [ $d -lt 0 ]; then d=-1
 	fi
 	[ $d -ne 0 ] && set_pwm $((cur+d)) "$btag"
 	sleep $INTERVAL
