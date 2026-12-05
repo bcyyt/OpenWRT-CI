@@ -1,28 +1,37 @@
 #!/bin/sh
-# ledctl v1 (2026-12-05): SBE1V1K RGB 状态灯效守护
-#   开机=蓝（内核 led-boot alias，本守护启动前接管）
-#   正常联网=绿（PWM 绿 255）
-#   未联网=黄（PWM 红+绿 255 混光）
-#   升级=三色交替（sysupgrade 检测后分离进程轮播红绿蓝）
-#   故障(failsafe)=红（内核 led-failsafe alias，不经本守护）
-CFG=/etc/config/ledctl
+# ledctl v2.1 (2026-12-05): SBE1V1K RGB 状态灯 + 2.5G 网口分速灯
+# 状态灯: 开机=蓝(内核) 有网=绿 无网=黄 升级=三色交替 故障=红(内核)
+# 网口灯(QCA8081 2.5G, 黄/绿): 链路>=2.5G=绿常亮+黄流量闪; <2.5G=黄常亮; 无链路=灭
+# (固件无 kmod-ledtrig-netdev, 纯软件轮询 500ms)
 _g() { uci -q get "ledctl.led.$1" 2>/dev/null; }
 INTERVAL=$(_g interval); INTERVAL=${INTERVAL:-10}
 PING1=$(_g ping1); PING1=${PING1:-223.5.5.5}
 PING2=$(_g ping2); PING2=${PING2:-119.29.29.29}
+LANPORT=$(_g lanport); LANPORT=${LANPORT:-lan1}
 
-LB=/sys/class/leds
-LR="$LB/red:status"
-LG="$LB/green:status"
-LB="$LB/blue:status"
+L=/sys/class/leds
+LR="$L/red:status"
+LG="$L/green:status"
+LB="$L/blue:status"
+NG="$L/90000.mdio-1:1c:green:lan"
+NY="$L/90000.mdio-1:1c:yellow:lan"
+NS="/sys/class/net/$LANPORT"
 
-set_color() { # r g b (0-255)
+set_color() { # r g b
 	echo none > "$LR/trigger" 2>/dev/null
 	echo none > "$LG/trigger" 2>/dev/null
 	echo none > "$LB/trigger" 2>/dev/null
 	echo "$1" > "$LR/brightness" 2>/dev/null
 	echo "$2" > "$LG/brightness" 2>/dev/null
 	echo "$3" > "$LB/brightness" 2>/dev/null
+}
+
+set_lan() { # green yellow (0/1)
+	[ -d "$NG" ] || return 0
+	echo none > "$NG/trigger" 2>/dev/null
+	echo none > "$NY/trigger" 2>/dev/null
+	echo "$1" > "$NG/brightness" 2>/dev/null
+	echo "$2" > "$NY/brightness" 2>/dev/null
 }
 
 net_ok() {
@@ -33,6 +42,8 @@ net_ok() {
 
 anim() {
 	while :; do
+		# 孤儿保护：主守护已死且无 sysupgrade（异常残留场景）则退出，防白灯
+		pidof sysupgrade >/dev/null 2>&1 || pgrep -f '/usr/bin/ledctl$' >/dev/null 2>&1 || exit 0
 		set_color 255 0 0; sleep 0.4
 		set_color 0 255 0; sleep 0.4
 		set_color 0 0 255; sleep 0.4
@@ -40,7 +51,6 @@ anim() {
 }
 
 on_term() {
-	# sysupgrade 关停服务前 TERM 本守护：检测到升级进程则放三色交替分离进程
 	if pidof sysupgrade >/dev/null 2>&1; then
 		setsid /bin/sh /usr/bin/ledctl -anim >/dev/null 2>&1 &
 	fi
@@ -50,21 +60,46 @@ trap on_term TERM INT
 
 [ "$1" = "-anim" ] && anim
 
-# 无 RGB 状态灯平台直接退出（SBE1V1K 专属）
-[ -d "$LR" ] && [ -d "$LG" ] && [ -d "$LB" ] || { logger -t ledctl "no rgb status leds, exit"; exit 0; }
-
+[ -d "$LR" ] && [ -d "$LG" ] && [ -d "$LB" ] || exit 0
 [ "$(_g enabled)" = "0" ] && exit 0
 
-logger -t ledctl "started: online=green offline=yellow(ping $PING1/$PING2 every ${INTERVAL}s), upgrade=rgb-cycle, failsafe=red(kernel)"
+logger -t ledctl "v2 started: status(online=green offline=yellow upgrade=rgb-cycle) + lan port $LANPORT (>=2.5G=green+yellow-act, <2.5G=yellow)"
 
 FAIL=0
+TICK=0
+LAST_BYTES=0
+TOGGLE=0
+LAN_TICK=0
 while :; do
-	if net_ok; then
-		FAIL=0
-		set_color 0 255 0
-	else
-		FAIL=$((FAIL+1))
-		[ "$FAIL" -ge 2 ] && set_color 255 255 0
+	TICK=$((TICK+1))
+	# 状态灯: 每 INTERVAL 秒
+	if [ $((TICK % (INTERVAL * 2))) -eq 1 ]; then
+		if net_ok; then
+			FAIL=0
+			set_color 0 255 0
+		else
+			FAIL=$((FAIL+1))
+			[ "$FAIL" -ge 2 ] && set_color 255 255 0
+		fi
 	fi
-	sleep "$INTERVAL" & wait $!
+	# 网口灯: 每 500ms
+	if [ -d "$NS" ]; then
+		STATE=$(cat "$NS/operstate" 2>/dev/null)
+		SPEED=$(cat "$NS/speed" 2>/dev/null || echo 0)
+		BYTES=$(( ($(cat "$NS/statistics/tx_bytes" 2>/dev/null || echo 0) + $(cat "$NS/statistics/rx_bytes" 2>/dev/null || echo 0)) ))
+		if [ "$STATE" != "up" ] || [ "$SPEED" = "-" ] || [ "$SPEED" -le 0 ] 2>/dev/null; then
+			set_lan 0 0
+		elif [ "$SPEED" -ge 2500 ] 2>/dev/null; then
+			if [ "$BYTES" != "$LAST_BYTES" ]; then
+				TOGGLE=$((1 - TOGGLE))
+			else
+				TOGGLE=0
+			fi
+			set_lan 1 "$TOGGLE"
+		else
+			set_lan 0 1
+		fi
+		LAST_BYTES=$BYTES
+	fi
+	sleep 0.5
 done
