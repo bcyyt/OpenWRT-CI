@@ -1,8 +1,8 @@
 #!/bin/sh
-# fanctl (2026-12-05 v8): PWM fan daemon - SBE1V1K 双源平滑无级调速（动态定位 hwmon，无风扇平台静默退出）
-# v8: 新增 PHY 调速源（50°C 起步, 85°C 满速）——CPU/PHY 各自线性映射后取最大，谁热跟谁
+# fanctl (2026-12-05 v9): PWM fan daemon - SBE1V1K 双源平滑无级调速（动态定位 hwmon，无风扇平台静默退出）
+# v9: PHY 满速线 85°C -> 75°C（用户要求 PHY75 拉满）——每 0.5°C = 1%
 #     CPU 通道: 50-65°C -> 50-100（每 0.3°C = 1%）
-#     PHY 通道: 50-85°C -> 50-100（每 0.7°C = 1%，万兆 RTL8261BE）；85°C 即满速，原哨兵被线性顶点取代
+#     PHY 通道: 50-75°C -> 50-100（每 0.5°C = 1%，万兆 RTL8261BE）；75°C 即满速
 # 平滑(v7): 死区防抖（升≤4/降≤5）+ 步进限幅（升≤10/降≤5 每周期），实机渐变验证通过
 # 机型锁(v6): 仅 askey,sbe1v1k 生效，MTK 等其他平台注入后直接退出
 case "$(tr '\0' ' ' < /proc/device-tree/compatible 2>/dev/null)" in
@@ -38,8 +38,8 @@ while :; do
         else ct=$(( 50 + (max-50000)/300 )); ctag="CPU $((max/1000))°C auto"
         fi
         if   [ "$phy" -le 50000 ]; then pt=50;  ptag="PHY $((phy/1000))°C idle"
-        elif [ "$phy" -ge 85000 ]; then pt=100; ptag="PHY $((phy/1000))°C hot"
-        else pt=$(( 50 + (phy-50000)/700 )); ptag="PHY $((phy/1000))°C auto"
+        elif [ "$phy" -ge 75000 ]; then pt=100; ptag="PHY $((phy/1000))°C hot"
+        else pt=$(( 50 + (phy-50000)/500 )); ptag="PHY $((phy/1000))°C auto"
         fi
         if [ "$pt" -gt "$ct" ]; then tgt=$pt; tag=$ptag; else tgt=$ct; tag=$ctag; fi
         d=$((tgt-cur))
