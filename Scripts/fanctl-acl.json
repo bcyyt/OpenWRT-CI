@@ -1,0 +1,18 @@
+{
+	"luci-app-fanctl": {
+		"description": "Grant access to LuCI fan control",
+		"read": {
+			"uci": [ "fanctl" ],
+			"file": {
+				"/tmp/fanctl_status": [ "read" ],
+				"/sys/class/hwmon/hwmon*": [ "read" ]
+			}
+		},
+		"write": {
+			"uci": [ "fanctl" ],
+			"file": {
+				"/etc/init.d/fanctl": [ "exec" ]
+			}
+		}
+	}
+}

@@ -371,6 +371,19 @@ WRT_ROOT=$PWD
         && echo "zte-wifi Makefile syntax: OK" \
         || { echo "zte-wifi Makefile syntax FAILED:"; head -5 /tmp/zte_syntax.err; }
 
+#===luci-app-fanctl（SBE1V1K 风扇双通道调速 CPU/PHY + 六源监测）：自编组件独立成包（2026-12-05 实机 v12 版）===
+FANCTL_DIR="./package/bcyyt/luci-app-fanctl"
+mkdir -p "$FANCTL_DIR/files"
+cp "$GITHUB_WORKSPACE/Scripts/inject/fanctl.Makefile" "$FANCTL_DIR/Makefile"
+for ff in fanctl-daemon fanctl-initd fanctl-config fanctl-view.js fanctl-menu.json fanctl-acl.json; do
+        cp "$GITHUB_WORKSPACE/Scripts/$ff" "$FANCTL_DIR/files/$ff" || echo "fanctl: $ff missing"
+done
+#语法自检（包目录内执行）
+WRT_ROOT=$PWD
+(cd "$FANCTL_DIR" && make --no-print-directory -f Makefile TOPDIR="$WRT_ROOT" INCLUDE_DIR="$WRT_ROOT/include" -n >/dev/null 2>/tmp/fanctl_syntax.err) \
+        && echo "fanctl Makefile syntax: OK" \
+        || { echo "fanctl Makefile syntax FAILED:"; head -5 /tmp/fanctl_syntax.err; }
+
 #===bcyyt-base（首启固化设置，2026-12-01 实机验证状态同步）===
 # LuCI 仅内网 80（防御性摘除任何 uhttpd 2000 监听——新版 iptv-auth 用自身独立监听接管 2000，
 # 不经 uhttpd、不进 LuCI）+ IPTV 外网端口（23234/554/2000）WAN 入站放行；

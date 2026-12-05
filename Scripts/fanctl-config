@@ -1,0 +1,10 @@
+config fanctl 'fan'
+	option enabled '1'
+	option interval '15'
+	option pwm_min '50'
+	option pwm_max '255'
+	option cpu_min '50'
+	option cpu_max '70'
+	option phy_min '50'
+	option phy_max '75'
+
