@@ -475,6 +475,62 @@ fi
 
 
 
+#===SBE1V1K 网口 LED（2026-12-06 移植自 Crescentm/sbe1v1k-firmware，hurrian 原作）===
+# wan(RTL8261BE 10G)/lan2/lan3(QCA8075 1G) DTS leds 声明 + 744 RTL826x LED 驱动
+# 补丁（hack 系在 pending 742/743 之后应用）+ board.d 01_leds netdev 规则。
+# 灯效全硬件 offload：绿=高速率 黄=低速率，均随流量闪；lan1(QCA8081) DTS
+# 上游已有 LED 节点（led@0 黄/led@2 绿），仅需 01_leds 规则。
+# 非 qualcommbe 构建静默跳过（MTK 线零影响）。
+if grep -q "^CONFIG_TARGET_qualcommbe=y" .config 2>/dev/null; then
+        LED744=744-net-phy-realtek-add-rtl826x-led-support.patch
+        if [ -f "$GITHUB_WORKSPACE/Scripts/inject/$LED744" ] \
+           && [ ! -f "target/linux/generic/hack-6.18/$LED744" ]; then
+                cp "$GITHUB_WORKSPACE/Scripts/inject/$LED744" "target/linux/generic/hack-6.18/$LED744"
+                KDIR=$(ls -d build_dir/target-*/linux-qualcommbe_ipq95xx/linux-6.18* 2>/dev/null | head -1)
+                [ -n "$KDIR" ] && rm -rf "$KDIR" && echo "744 注入: 内核目录已重置（防缓存跳过补丁链）"
+                echo "网口LED: 744 RTL826x LED 驱动补丁已注入 (hack-6.18/$LED744)"
+        fi
+        python3 - <<'PYLED' || echo "[警告] 网口LED DTS 注入未命中(上游结构变了?), 请人工检查!"
+import sys
+p = 'target/linux/qualcommbe/dts/ipq9570-sbe1v1k.dts'
+try:
+    s = open(p).read()
+except FileNotFoundError:
+    sys.exit(0)
+ok = []
+
+WAN_OLD = '\trtl8261be_0: ethernet-phy@0 {\n\t\tcompatible = "ethernet-phy-ieee802.3-c45";\n\t\treg = <0>;\n\t};'
+WAN_NEW = '\trtl8261be_0: ethernet-phy@0 {\n\t\tcompatible = "ethernet-phy-ieee802.3-c45";\n\t\treg = <0>;\n\n\t\t/* WAN port LEDs (amber=LED0, green=LED1), netdev trigger offload.\n\t\t * Needs hack-6.18/744 (RTL826x LED support). */\n\t\tleds {\n\t\t\t#address-cells = <1>;\n\t\t\t#size-cells = <0>;\n\n\t\t\tled@0 {\n\t\t\t\treg = <0>;\n\t\t\t\tcolor = <LED_COLOR_ID_AMBER>;\n\t\t\t\tfunction = LED_FUNCTION_WAN;\n\t\t\t};\n\n\t\t\tled@1 {\n\t\t\t\treg = <1>;\n\t\t\t\tcolor = <LED_COLOR_ID_GREEN>;\n\t\t\t\tfunction = LED_FUNCTION_WAN;\n\t\t\t};\n\t\t};\n\t};'
+if WAN_OLD in s:
+    s = s.replace(WAN_OLD, WAN_NEW, 1); ok.append('wan')
+elif 'LED_COLOR_ID_AMBER' in s:
+    ok.append('wan(idempotent)')
+else:
+    sys.exit(1)
+
+def phy(node, reg, label):
+    OLD = '\t\t%s: ethernet-phy@%d {\n\t\t\tcompatible = "ethernet-phy-ieee802.3-c22";\n\t\t\treg = <%d>;\n\t\t};' % (node, reg, reg)
+    NEW = '\t\t%s: ethernet-phy@%d {\n\t\t\tcompatible = "ethernet-phy-ieee802.3-c22";\n\t\t\treg = <%d>;\n\n\t\t\t/* %s port LEDs: reg 0 = LED_100N pin (MMD7 0x8074), reg 1 =\n\t\t\t * LED_1000N pin (0x8076); colors unconfirmed, swap if reversed.\n\t\t\t * No active-low/-high: qca807x lacks led_polarity_set, either\n\t\t\t * property would fail the PHY probe. */\n\t\t\tleds {\n\t\t\t\t#address-cells = <1>;\n\t\t\t\t#size-cells = <0>;\n\n\t\t\t\tled@0 {\n\t\t\t\t\treg = <0>;\n\t\t\t\t\tcolor = <LED_COLOR_ID_YELLOW>;\n\t\t\t\t\tdefault-state = "keep";\n\t\t\t\t\tfunction = LED_FUNCTION_LAN;\n\t\t\t\t\t};\n\n\t\t\t\tled@1 {\n\t\t\t\t\treg = <1>;\n\t\t\t\t\tcolor = <LED_COLOR_ID_GREEN>;\n\t\t\t\t\tdefault-state = "keep";\n\t\t\t\t\tfunction = LED_FUNCTION_LAN;\n\t\t\t\t\t};\n\t\t\t\t};\n\t\t};' % (node, reg, reg, label)
+    return OLD, NEW
+
+for node, reg, label in [('qca8075_18', 18, 'lan2'), ('qca8075_19', 19, 'lan3')]:
+    OLD, NEW = phy(node, reg, label)
+    if OLD in s:
+        s = s.replace(OLD, NEW, 1); ok.append(label)
+    elif node + ': ethernet-phy@' + str(reg) in s and 'LED_1000N' in s:
+        ok.append(label + '(idempotent)')
+    else:
+        sys.exit(1)
+
+open(p, 'w').write(s)
+print('SBE1V1K 网口LED DTS 注入 OK:', ', '.join(ok))
+PYLED
+        BD=target/linux/qualcommbe/ipq95xx/base-files/etc/board.d
+        mkdir -p ./$BD
+        cp "$GITHUB_WORKSPACE/Scripts/inject/01_leds" ./$BD/01_leds
+        [ -f ./$BD/01_leds ] && echo "网口LED: board.d 01_leds 规则已注入（首启生成 LED 段, 全硬件 offload）"
+fi
+
 #===wan6 开机竞态自愈（2026-11-27 SBE1V1K 实机验证，详 TROUBLESHOOTING.md 坑4）===
 #固件 bug(保留出厂形态,不做源码修复): wan ifup 高峰期 wan6(DHCPv6) 的 proto notify
 #      撞上未就绪的 netifd proto 状态机 → ubus Invalid argument → 开机后 wan6 拿不到
