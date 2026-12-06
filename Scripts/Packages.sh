@@ -90,6 +90,11 @@ if [ -n "$CB_IPK_URL" ] && curl -sfL --retry 2 "$CB_IPK_URL" -o /tmp/carbon-late
 fi
 if [ "$CB_FETCH_OK" = "1" ]; then
     echo "carbon: 使用官方动态版 $(cat $CB_DIR/files/usr/share/carbon/version 2>/dev/null || echo $CB_VER)"
+    # bcyyt 四块补丁注入(ZTE 徽章数据+渲染/接口流量 PPPoE 修正), 锚点不匹配则跳过
+    python3 "$GITHUB_WORKSPACE/Scripts/inject/carbon-bcyyt-patch.py" \
+        "$CB_DIR/files/www/luci-static/carbon/carbon.js" \
+        "$CB_DIR/files/www/luci-static/resources/menu-carbon.js" \
+        || echo "carbon: WARN 补丁注入失败(非致命, 官方原版继续)"
 else
     echo "carbon: WARN 官方拉取/解包失败, 回退静态快照版 1.2.0"
     cp -a "$GITHUB_WORKSPACE/Scripts/carbon-theme/." "$CB_DIR/files/"
