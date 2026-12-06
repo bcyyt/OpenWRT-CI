@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # luci-theme-carbon: Apple 风格 LuCI 主题（QCB-CARBON 线默认主题）
-# 来源: ImmortalWrt snapshot feed 的 luci-theme-carbon 1.2.0-r1（已从 feed 下架）,
+# 来源: mrjoechen/luci-theme-carbon 官方 release（Packages.sh 构建期动态拉最新版),
 #       本包文件取自 SBE1V1K 实机安装集——与 2026-11-28 全天实机回归验证的
 #       文件一字不差(PPE 第四环/CPU 3h-24h 曲线/IPv6 修复均在界面上跑通过)。
 # 静态注入(同 adash 模式): 文件树在 Scripts/carbon-theme/, Packages.sh 装配,
@@ -27,7 +27,7 @@ define Package/luci-theme-carbon
   CATEGORY:=LuCI
   TITLE:=Carbon Theme (Apple-style, beginner friendly)
   MAINTAINER:=bcyyt
-  DEPENDS:=+luci-base
+  DEPENDS:=+luci-base +flock
 endef
 
 define Build/Prepare
