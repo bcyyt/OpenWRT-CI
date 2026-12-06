@@ -105,6 +105,10 @@ if [ "$CB_FETCH_OK" = "1" ]; then
             "$CB_DIR/files/usr/lib/carbon-bcyyt-watch.sh"
         install -D -m 755 "$GITHUB_WORKSPACE/Scripts/inject/99-carbon-bcyyt-watch" \
             "$CB_DIR/files/etc/uci-defaults/99-carbon-bcyyt-watch"
+        # header.ut 版本参数加 .bcy5 后缀: 升级/重装主题后浏览器缓存破除
+        HUT="$CB_DIR/files/usr/share/ucode/luci/template/themes/carbon/header.ut"
+        [ -f "$HUT" ] && sed -i 's|carbon.js?v={{ carbon_version }}|carbon.js?v={{ carbon_version }}.bcy5|' "$HUT" \
+            && echo "carbon: header.ut 破缓存版本参数已加"
         echo "carbon: 升级覆盖守护已装配(watch+uci-defaults)"
     fi
 else
