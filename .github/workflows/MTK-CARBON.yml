@@ -9,20 +9,6 @@ on:
   #定时编译：每天北京时间 02:50（UTC 18:50，与 MTK-ALL 02:30 / QCB-CARBON 02:40 错峰）
   schedule:
     - cron: '50 18 * * *'
-  #push 触发（与 QCB-CARBON 同款，2026-12-03 建线）：Scripts 注入件变更即编译
-  push:
-    branches: main
-    paths:
-      #fanctl / ledctl 系列（SBE1V1K 风扇调速 + RGB 状态灯）不触发本线：
-      #MTK 平台无此硬件，包也不进 MTK 固件（Config 未选 luci-app-fanctl
-      #与 ledctl），避免 LED/风扇脚本调整时白跑（2026-12-06 教训）
-      - 'Scripts/**'
-      - '!Scripts/fanctl*'
-      - '!Scripts/inject/fanctl*'
-      - '!Scripts/ledctl*'
-      - '!Scripts/inject/ledctl*'
-      - '.github/workflows/MTK-CARBON.yml'
-      - '.github/workflows/WRT-CORE.yml'
   #手动编译
   workflow_dispatch:
     inputs:
