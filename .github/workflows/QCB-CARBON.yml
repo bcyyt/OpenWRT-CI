@@ -9,14 +9,6 @@ on:
   #定时编译：每天北京时间 02:40（UTC 18:40，四线 10 分钟错峰后的第五档）
   schedule:
     - cron: '40 18 * * *'
-  #push 触发（2026-11-28 由 QCB-ARGON 移交，双线拆分后活跃迭代在本线；
-  #branches 语法缺陷 ain]→[main] 已修）：Scripts 注入件变更即编译
-  push:
-    branches: [main]
-    paths:
-      - 'Scripts/**'
-      - '.github/workflows/QCB-CARBON.yml'
-      - '.github/workflows/WRT-CORE.yml'
   #手动编译
   workflow_dispatch:
     inputs:
