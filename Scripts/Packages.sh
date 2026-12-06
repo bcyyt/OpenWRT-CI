@@ -77,7 +77,9 @@ CB_IPK_URL=$(curl -sf --retry 2 "$CB_API" | grep -oE '"browser_download_url": *"
 CB_FETCH_OK=0
 if [ -n "$CB_IPK_URL" ] && curl -sfL --retry 2 "$CB_IPK_URL" -o /tmp/carbon-latest.ipk; then
     rm -rf /tmp/carbon-ipk && mkdir -p /tmp/carbon-ipk
-    if (cd /tmp/carbon-ipk && ar x /tmp/carbon-latest.ipk data.tar.gz && \
+    # 兼容两种 ipk 容器: 标准 ar 归档 与 gzip/tar 容器(mrjoechen build-ipk.sh 产出)
+    if (cd /tmp/carbon-ipk && { ar x /tmp/carbon-latest.ipk data.tar.gz 2>/dev/null \
+       || tar -xzf /tmp/carbon-latest.ipk data.tar.gz; } && \
        tar -xzf data.tar.gz -C "$CB_DIR/files/" 2>/dev/null) && \
        [ -d "$CB_DIR/files/www/luci-static/carbon" ]; then
         CB_FETCH_OK=1
