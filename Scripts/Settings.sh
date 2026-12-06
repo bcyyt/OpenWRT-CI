@@ -476,33 +476,6 @@ if [ -n "$QCCF" ] && ! grep -q "^CONFIG_CMA_SIZE_MBYTES=256" "$QCCF"; then
 fi
 
 
-#===RTL8261BE 10G PHY LED（2026-11-22 移植自 OneNAS；2026-11-24 rebase 对齐新基座）===
-# rebase 缘由：V大 4ed7b42「refresh patches」刷新补丁链后，旧 743 对 6.18.60 +
-# 新 backport/pending 链（721/742/743 等 realtek 系）的 realtek_main.c 表项上下文
-# 全部漂移（#24 6/7 hunk 失败）。v2 对当前基座重新生成：本地复刻全链后重制，
-# 零 fuzz 应用、与 V大 751 系叠加验证通过。=
-#SBE1V1K 的 10G 口 PHY = RTL8261BE，上游 realtek 驱动 ID 表无 LED ops → 10G 灯死。
-#V大 751 系只覆盖 RTL8221B/RTL8226B-CG；743 的目标表项（RTL8254B/8261BE/N/
-#8264/8264B）与其零重叠、hunk 区域零重叠，可安全叠加。phylib 硬件灯路线：
-#驱动 ops 自动注册，无需 DTS 改动。双重守卫：血统（V大树 751-03 存在）+ 平台
-#补丁正文 2026-11-24 挪至 Scripts/inject/743-*.patch 独立文件注入——heredoc 两次被
-#编辑工具洗 tab（#26/#97 连挂），独立文件后 Settings.sh 可安全任意编辑
-#（种子 .config 含 CONFIG_TARGET_qualcommbe，即 IPQ95xx/IPQ53xx 目标）。MTK/AIROHA
-#等同建一棵 V树但不带 RTL826x PHY，注入只会让它们平摊 realtek_main.c 补丁链风险
-#（2026-11-24 翻车点3：tab 事故让 MTK-ALL 在 toolchain 头文件阶段一并挂掉）。
-if grep -q "^CONFIG_TARGET_qualcommbe=y" .config 2>/dev/null \
-   && [ -f target/linux/generic/hack-6.18/751-03-net-phy-realtek-enable-RTL8226B-CG-hardware-LEDs.patch ] \
-   && [ ! -f target/linux/generic/hack-6.18/743-net-phy-realtek-add-rtl826x-led-support.patch ]; then
-cp "$GITHUB_WORKSPACE/Scripts/inject/743-net-phy-realtek-add-rtl826x-led-support.patch" \
-   target/linux/generic/hack-6.18/743-net-phy-realtek-add-rtl826x-led-support.patch
-KDIR=$(ls -d build_dir/target-*/linux-qualcommbe_ipq95xx/linux-6.18* 2>/dev/null | head -1)
-if [ -n "$KDIR" ]; then
-  rm -rf "$KDIR"
-  echo "RTL8261 10G PHY LED 补丁已注入（hack-6.18/743）+ 内核目录已重置（强制重打补丁链，防缓存跳过）"
-else
-  echo "RTL8261 10G PHY LED 补丁已注入（hack-6.18/743，10G 灯激活）"
-fi
-fi
 
 #===wan6 开机竞态自愈（2026-11-27 SBE1V1K 实机验证，详 TROUBLESHOOTING.md 坑4）===
 #固件 bug(保留出厂形态,不做源码修复): wan ifup 高峰期 wan6(DHCPv6) 的 proto notify
