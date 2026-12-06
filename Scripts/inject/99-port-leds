@@ -1,0 +1,74 @@
+#!/bin/sh
+# SBE1V1K 网口 LED 规则自愈（2026-12-06）
+#
+# 背景：board.d/01_leds 只在"首启"（无配置）执行；保留配置刷机时
+#       /etc/config/system 沿用旧配置，LED 段不会生成。
+# 本脚本走 uci-defaults 机制：每次刷机后的首次启动都会执行
+# （不管保不保留配置），执行成功后自动删除；exit 1 保留到下次启动重试。
+#
+# 行为：
+#   - 非 SBE1V1K 机型：静默跳过（exit 0）
+#   - 内核 LED classdev 未就绪（PHY 未 probe 完）：exit 1 下次启动重试
+#   - LED 段已存在（首启已配/用户手动定制）：不覆盖（exit 0）
+#   - LED 段缺失：写入与 board.d/01_leds 完全等价的规则
+
+[ "$(cat /tmp/sysinfo/board_name 2>/dev/null)" = "askey,sbe1v1k" ] || exit 0
+
+# sysfs LED classdev 未就绪：保留脚本，下次启动重试
+[ -d /sys/class/leds/90000.mdio-1:00:green:wan ] || exit 1
+
+# LED 段已存在：尊重现有配置（首启 01_leds 已跑或用户手动定制过）
+uci -q get system.led_wan_green >/dev/null 2>&1 && exit 0
+
+uci -q batch <<'EOF' || exit 1
+set system.led_wan_green=led
+set system.led_wan_green.name='wan:green'
+set system.led_wan_green.sysfs='90000.mdio-1:00:green:wan'
+set system.led_wan_green.dev='wan'
+set system.led_wan_green.trigger='netdev'
+set system.led_wan_green.mode='link_10000 link_5000 link_2500 tx rx'
+set system.led_wan_amber=led
+set system.led_wan_amber.name='wan:amber'
+set system.led_wan_amber.sysfs='90000.mdio-1:00:amber:wan'
+set system.led_wan_amber.dev='wan'
+set system.led_wan_amber.trigger='netdev'
+set system.led_wan_amber.mode='link_1000 link_100 tx rx'
+set system.led_lan1_green=led
+set system.led_lan1_green.name='lan1:green'
+set system.led_lan1_green.sysfs='90000.mdio-1:1c:green:lan'
+set system.led_lan1_green.dev='lan1'
+set system.led_lan1_green.trigger='netdev'
+set system.led_lan1_green.mode='link_2500 link_1000 tx rx'
+set system.led_lan1_yellow=led
+set system.led_lan1_yellow.name='lan1:yellow'
+set system.led_lan1_yellow.sysfs='90000.mdio-1:1c:yellow:lan'
+set system.led_lan1_yellow.dev='lan1'
+set system.led_lan1_yellow.trigger='netdev'
+set system.led_lan1_yellow.mode='link_1000 link_100 tx rx'
+set system.led_lan2_green=led
+set system.led_lan2_green.name='lan2:green'
+set system.led_lan2_green.sysfs='90000.mdio-1:12:green:lan'
+set system.led_lan2_green.dev='lan2'
+set system.led_lan2_green.trigger='netdev'
+set system.led_lan2_green.mode='link_1000 tx rx'
+set system.led_lan2_yellow=led
+set system.led_lan2_yellow.name='lan2:yellow'
+set system.led_lan2_yellow.sysfs='90000.mdio-1:12:yellow:lan'
+set system.led_lan2_yellow.dev='lan2'
+set system.led_lan2_yellow.trigger='netdev'
+set system.led_lan2_yellow.mode='link_100 link_10 tx rx'
+set system.led_lan3_green=led
+set system.led_lan3_green.name='lan3:green'
+set system.led_lan3_green.sysfs='90000.mdio-1:13:green:lan'
+set system.led_lan3_green.dev='lan3'
+set system.led_lan3_green.trigger='netdev'
+set system.led_lan3_green.mode='link_1000 tx rx'
+set system.led_lan3_yellow=led
+set system.led_lan3_yellow.name='lan3:yellow'
+set system.led_lan3_yellow.sysfs='90000.mdio-1:13:yellow:lan'
+set system.led_lan3_yellow.dev='lan3'
+set system.led_lan3_yellow.trigger='netdev'
+set system.led_lan3_yellow.mode='link_100 link_10 tx rx'
+commit system
+EOF
+exit 0
