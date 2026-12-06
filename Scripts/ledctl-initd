@@ -1,24 +1,32 @@
 #!/bin/sh /etc/rc.common
-# ledctl: RGB status LED daemon for Askey SBE1V1K
+# ledctl: SBE1V1K port-LED init (lan1 RTL8221B / wan RTL8261BE) + RGB status daemon
 START=99
 USE_PROCD=1
 
 start_service() {
-        # wan (RTL8261BE) port LEDs - industry-standard speed split, hw offload
-        # (no LED sysfs on this PHY; registers reset on reboot -> rewrite at boot)
-        # green group = 10G/5G/2.5G + link + act, amber group = 1G/500M/100M + link + act
-        if command -v phytool >/dev/null 2>&1 && [ -d /sys/class/net/wan ]; then
-                phytool write wan/0x00:30/23 0x0015 2>/dev/null  # LED1 L: 10G|5G|2.5G
-                phytool write wan/0x00:30/24 0x030C 2>/dev/null  # LED1 H: link+tx+rx (keep vendor bit8)
-                phytool write wan/0x00:30/27 0x01C0 2>/dev/null  # LED3 L: 1G|500M|100M
-                phytool write wan/0x00:30/28 0x020C 2>/dev/null  # LED3 H: link+tx+rx
-                phytool write wan/0x00:30/29 0x0015 2>/dev/null  # LED4 L: 10G|5G|2.5G
-                phytool write wan/0x00:30/30 0x020C 2>/dev/null  # LED4 H: link+tx+rx
-        fi
-        procd_open_instance
-        procd_set_param command /bin/sh /usr/bin/ledctl
-        procd_set_param respawn 3600 5 0
-        procd_set_param stdout 1
-        procd_set_param stderr 1
-        procd_close_instance
+	# PHY LED registers reset to factory (amber force-on) on reboot -> rewrite at boot.
+	# Final tested 2026-12-06: green = link(2.5G/5G) + activity blink, amber = off.
+	# (RTL8261BE/8221B LED0 force-on bit7 = always-on regardless of speed, removed;
+	#  amber low-speed indicator not achievable on these PHYs)
+	if command -v phytool >/dev/null 2>&1; then
+		for p in lan1 wan; do
+			[ -d /sys/class/net/$p ] || continue
+			phytool write $p/0x00:30/21 0x0000 2>/dev/null  # LED0 L (factory)
+			phytool write $p/0x00:30/22 0x0200 2>/dev/null  # LED0 H: force-on removed -> amber off
+			phytool write $p/0x00:30/23 0x0014 2>/dev/null  # LED1 L: 2.5G|5G
+			phytool write $p/0x00:30/24 0x030C 2>/dev/null  # LED1 H: link + tx/rx activity
+			phytool write $p/0x00:30/25 0x01FF 2>/dev/null  # LED2 L (factory)
+			phytool write $p/0x00:30/26 0x000C 2>/dev/null  # LED2 H (factory)
+			phytool write $p/0x00:30/27 0x01FF 2>/dev/null  # LED3 L (factory)
+			phytool write $p/0x00:30/28 0x0200 2>/dev/null  # LED3 H (factory)
+			phytool write $p/0x00:30/29 0x0015 2>/dev/null  # LED4 L (factory)
+			phytool write $p/0x00:30/30 0x0200 2>/dev/null  # LED4 H (factory)
+		done
+	fi
+	procd_open_instance
+	procd_set_param command /bin/sh /usr/bin/ledctl
+	procd_set_param respawn 3600 5 0
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
 }
