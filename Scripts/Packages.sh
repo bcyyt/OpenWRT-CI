@@ -69,8 +69,30 @@ fi
 if [ "$WRT_THEME" = "carbon" ]; then
 CB_DIR="./package/luci-theme-carbon"
 mkdir -p "$CB_DIR/files"
-cp -a "$GITHUB_WORKSPACE/Scripts/carbon-theme/." "$CB_DIR/files/"
+# 2026-12-06: 改为构建期从 mrjoechen/luci-theme-carbon 官方 release 动态拉最新版
+# ipk 解包注入（此前静态快照 1.2.0 已过期）。拉取/解包失败自动回退静态版保证构建确定性。
+CB_API="https://api.github.com/repos/mrjoechen/luci-theme-carbon/releases/latest"
+CB_VER=$(curl -sf --retry 2 "$CB_API" | grep -oE '"tag_name": *"v[^"]+"' | head -1 | sed 's/.*"v\([^"]*\)".*/\1/')
+CB_IPK_URL=$(curl -sf --retry 2 "$CB_API" | grep -oE '"browser_download_url": *"[^"]*_all\.ipk"' | head -1 | sed 's/.*"\(https[^"]*\)".*/\1/')
+CB_FETCH_OK=0
+if [ -n "$CB_IPK_URL" ] && curl -sfL --retry 2 "$CB_IPK_URL" -o /tmp/carbon-latest.ipk; then
+    rm -rf /tmp/carbon-ipk && mkdir -p /tmp/carbon-ipk
+    if (cd /tmp/carbon-ipk && ar x /tmp/carbon-latest.ipk data.tar.gz && \
+       tar -xzf data.tar.gz -C "$CB_DIR/files/" 2>/dev/null) && \
+       [ -d "$CB_DIR/files/www/luci-static/carbon" ]; then
+        CB_FETCH_OK=1
+        echo "carbon: 官方最新版 v${CB_VER:-?} ipk 已解包注入"
+    fi
+fi
+if [ "$CB_FETCH_OK" = "1" ]; then
+    echo "carbon: 使用官方动态版 $(cat $CB_DIR/files/usr/share/carbon/version 2>/dev/null || echo $CB_VER)"
+else
+    echo "carbon: WARN 官方拉取/解包失败, 回退静态快照版 1.2.0"
+    cp -a "$GITHUB_WORKSPACE/Scripts/carbon-theme/." "$CB_DIR/files/"
+fi
 cp "$GITHUB_WORKSPACE/Scripts/inject/carbon.Makefile" "$CB_DIR/Makefile"
+[ "$CB_FETCH_OK" = "1" ] && [ -n "$CB_VER" ] && \
+    sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=$CB_VER/" "$CB_DIR/Makefile"
 WRT_ROOT=$PWD
 (cd "$CB_DIR" && make --no-print-directory -f Makefile TOPDIR="$WRT_ROOT" INCLUDE_DIR="$WRT_ROOT/include" -n >/dev/null 2>/tmp/cb_syntax.err) \
         && echo "carbon Makefile syntax: OK" \
