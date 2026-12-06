@@ -19,7 +19,7 @@ define Package/ledctl
   SECTION:=base
   CATEGORY:=Base system
   TITLE:=RGB status LED effects for Askey SBE1V1K
-  DEPENDS:=+phytool
+  DEPENDS:=
   PKGARCH:=all
 endef
 
@@ -34,23 +34,21 @@ define Package/ledctl/conffiles
 endef
 
 define Build/Prepare
-        rm -rf $(PKG_BUILD_DIR)
-        mkdir -p $(PKG_BUILD_DIR)
-        $(CP) $(PKG_DIR)/files/. $(PKG_BUILD_DIR)/
+	rm -rf $(PKG_BUILD_DIR)
+	mkdir -p $(PKG_BUILD_DIR)
+	$(CP) $(PKG_DIR)/files/. $(PKG_BUILD_DIR)/
 endef
 
 define Build/Compile
 endef
 
 define Package/ledctl/install
-        $(INSTALL_DIR) $(1)/usr/bin
-        $(INSTALL_BIN) $(PKG_BUILD_DIR)/ledctl-daemon $(1)/usr/bin/ledctl
-        $(INSTALL_DIR) $(1)/etc/init.d
-        $(INSTALL_BIN) $(PKG_BUILD_DIR)/ledctl-initd $(1)/etc/init.d/ledctl
-        $(INSTALL_DIR) $(1)/etc/config
-        $(INSTALL_CONF) $(PKG_BUILD_DIR)/ledctl-config $(1)/etc/config/ledctl
-        $(INSTALL_DIR) $(1)/etc/uci-defaults
-        $(INSTALL_BIN) $(PKG_BUILD_DIR)/ledctl-portleds $(1)/etc/uci-defaults/99-ledctl-port-leds
+	$(INSTALL_DIR) $(1)/usr/bin
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/ledctl-daemon $(1)/usr/bin/ledctl
+	$(INSTALL_DIR) $(1)/etc/init.d
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/ledctl-initd $(1)/etc/init.d/ledctl
+	$(INSTALL_DIR) $(1)/etc/config
+	$(INSTALL_CONF) $(PKG_BUILD_DIR)/ledctl-config $(1)/etc/config/ledctl
 endef
 
 $(eval $(call BuildPackage,ledctl))
