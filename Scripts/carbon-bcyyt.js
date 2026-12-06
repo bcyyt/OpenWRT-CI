@@ -1,4 +1,5 @@
-/* carbon-bcyyt v3.6 — PPE 环+明细 / IPv6 完整显示 / CPU 环点击历史曲线
+/* carbon-bcyyt v3.7 — PPE 环+明细 / IPv6 完整显示 / CPU 环点击历史曲线
+ * v3.7: ZTE 徽章 teal 配色迁移; 速率行恢复显示(用户反馈 v3.6 隐藏后不如灰色版全), 去除截断全单行显示
  * v3.6: ZTE 徽章 teal 配色迁移(主题 css 无 cb-tag-zte, 外挂注入), 移动端 132px 截断
  * v3.5: MTK-CARBON 线 PPE 适配——MTK 的 PPE 与 QCB 不一样(2026-12-04)：
  *       ①容量口径按布局(layout 字段, CGI 同步升级): 仅 qcom(active_flows) 有真实
@@ -48,9 +49,7 @@
                 st.textContent =
                         /* ZTE 徽章配色(原 carbon-bcyyt css 版迁移): teal 主色, 速率行默认隐藏悬停见 */
                         '.cb-tag-zte{background:color-mix(in srgb,var(--cb-teal) 14%,transparent);' +
-                        'color:var(--cb-teal);cursor:default;white-space:nowrap;max-width:132px;overflow:hidden;text-overflow:ellipsis}' +
-                        '.cb-tag-zte .cb-zte-rate{display:none}' +
-                        '@media(min-width:768px){.cb-tag-zte{max-width:none;overflow:visible}}' +
+                        'color:var(--cb-teal);cursor:default;white-space:nowrap}' +
                         /* IPv6 完整显示: 放开 nowrap+ellipsis, 允许在任意字符处换行 (手机/电脑通用) */
                         '.cb-ip6{white-space:normal !important;word-break:break-all !important;' +
                         'overflow:visible !important;text-overflow:clip !important;line-height:1.45 !important;display:inline-block !important;max-width:100% !important}' +
