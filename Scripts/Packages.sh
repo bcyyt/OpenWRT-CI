@@ -72,8 +72,12 @@ mkdir -p "$CB_DIR/files"
 # 2026-12-06: 改为构建期从 mrjoechen/luci-theme-carbon 官方 release 动态拉最新版
 # ipk 解包注入（此前静态快照 1.2.0 已过期）。拉取/解包失败自动回退静态版保证构建确定性。
 CB_API="https://api.github.com/repos/mrjoechen/luci-theme-carbon/releases/latest"
-CB_VER=$(curl -sf --retry 2 "$CB_API" | grep -oE '"tag_name": *"v[^"]+"' | head -1 | sed 's/.*"v\([^"]*\)".*/\1/')
-CB_IPK_URL=$(curl -sf --retry 2 "$CB_API" | grep -oE '"browser_download_url": *"[^"]*_all\.ipk"' | head -1 | sed 's/.*"\(https[^"]*\)".*/\1/')
+# runner 共享 IP 匿名限流(60/h)易 403, 用 Actions 自带 GITHUB_TOKEN 认证
+CB_AUTH=""; [ -n "$GITHUB_TOKEN" ] && CB_AUTH="Authorization: Bearer $GITHUB_TOKEN"
+CB_API_HTTP=$(curl -s --retry 3 -H "$CB_AUTH" -o /tmp/cb-api.json -w '%{http_code}' "$CB_API")
+if [ "$CB_API_HTTP" != "200" ]; then echo "carbon: WARN release API HTTP $CB_API_HTTP"; fi
+CB_VER=$(grep -oE '"tag_name": *"v[^"]+"' /tmp/cb-api.json | head -1 | sed 's/.*"v\([^"]*\)".*/\1/')
+CB_IPK_URL=$(grep -oE '"browser_download_url": *"[^"]*_all\.ipk"' /tmp/cb-api.json | head -1 | sed 's/.*"\(https[^"]*\)".*/\1/')
 CB_FETCH_OK=0
 if [ -n "$CB_IPK_URL" ] && curl -sfL --retry 2 "$CB_IPK_URL" -o /tmp/carbon-latest.ipk; then
     rm -rf /tmp/carbon-ipk && mkdir -p /tmp/carbon-ipk
