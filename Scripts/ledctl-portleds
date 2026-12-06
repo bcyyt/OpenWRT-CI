@@ -1,32 +1,13 @@
 #!/bin/sh
-# ledctl port LEDs (2026-12-06): lan1 (QCA8081 2.5G) iKuai-style speed colors,
-# hardware offloaded to PHY LED engine (zero CPU):
-#   green = 2.5G link + activity, yellow = 1G/100M/10M link + activity
-# wan (RTL8261BE) & lan2/lan3 (QCA8075) keep PHY factory LED behavior.
-[ -d "/sys/class/leds/90000.mdio-1:1c:green:lan" ] || exit 0
-
-if ! uci -q get system.lan_g >/dev/null 2>&1; then
-	uci batch <<'EOF'
-set system.lan_g=led
-set system.lan_g.name='lan1-green'
-set system.lan_g.sysfs='90000.mdio-1:1c:green:lan'
-set system.lan_g.trigger='netdev'
-set system.lan_g.dev='lan1'
-set system.lan_g.link_2500='1'
-set system.lan_g.tx='1'
-set system.lan_g.rx='1'
-set system.lan_y=led
-set system.lan_y.name='lan1-yellow'
-set system.lan_y.sysfs='90000.mdio-1:1c:yellow:lan'
-set system.lan_y.trigger='netdev'
-set system.lan_y.dev='lan1'
-set system.lan_y.link_1000='1'
-set system.lan_y.link_100='1'
-set system.lan_y.link_10='1'
-set system.lan_y.tx='1'
-set system.lan_y.rx='1'
-commit system
-EOF
-fi
+# ledctl port LEDs (2026-12-06 final): managed entirely by /etc/init.d/ledctl.
+# - wan (RTL8261BE): MMD30 PHY LED registers (green=2.5G/5G link+act, amber=off)
+# - lan1 (QCA8081): sysfs netdev offload via driver rebind (green=2.5G link+act,
+#   yellow=1000M link). Rate-bit-first write order is critical (hw_control lock).
+# This uci-defaults script only removes legacy uci led sections (if any)
+# that would conflict with ledctl (led init applies them in wrong order).
+for s in lan_g lan_y; do
+	uci -q delete system.$s
+done
+uci -q commit system
 
 exit 0
