@@ -373,6 +373,17 @@ case "$WRT_CONFIG" in
         ;;
 esac
 
+#===IPQ95XX-FWX（fanchmwrt 主题线，2026-12-06）：SBE1V1K 硬件组件补齐===
+# fanctl（风扇 v15）与 ledctl（RGB 三色灯）是 SBE1V1K 硬件功能，与主题无关，
+# 该线此前两包缺编（仅 IPQ95XX/IPQ95XX-WIFI-NO 段有）。网口 LED 注入走前述
+# 全局 qualcommbe 守卫段，FWX 线自动覆盖，无需重复。
+case "$WRT_CONFIG" in
+  IPQ95XX-FWX)
+        echo "CONFIG_PACKAGE_luci-app-fanctl=y" >> ./.config
+        echo "CONFIG_PACKAGE_ledctl=y" >> ./.config
+        ;;
+esac
+
 #===LEDE mac80211 sockaddr_unsized 修复 v2（2026-11-22，run#3-#6 根因终判）===
 #内核 stable 在 6.18.61+ 把 sockaddr_unsized 从 include/linux/socket.h 回退
 #（实测 v6.18.60 有 / v6.18.64 无，文件小 674B）。lede 的 160 补丁 guard
