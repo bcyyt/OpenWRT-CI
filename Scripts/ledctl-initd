@@ -1,33 +1,13 @@
 #!/bin/sh /etc/rc.common
-# ledctl: SBE1V1K port-LED init (lan1 QCA8081 sysfs offload / wan RTL8261BE PHY regs) + RGB daemon
+# ledctl: SBE1V1K LED init - wan (RTL8261BE) PHY port LEDs + RGB status daemon
+# lan1 (QCA8081) stays at factory defaults (no LED management, no rebind -
+# rebind breaks netifd association on some boots).
 START=99
 USE_PROCD=1
 
-LAN1_PHY="90000.mdio-1:1c"
-LAN1_DRV="Qualcomm QCA8081"
-
-lan1_cfg() {
-	G=/sys/class/leds/$LAN1_PHY:green:lan
-	Y=/sys/class/leds/$LAN1_PHY:yellow:lan
-	[ -d "$G" ] || return
-	# green = 2.5G link + tx/rx activity; yellow = 1000M link
-	# ORDER MATTERS: rate bit MUST be first param after device_name
-	# (hw_control migration locks subsequent rate-bit writes -> EINVAL)
-	echo netdev > $G/trigger 2>/dev/null
-	echo lan1 > $G/device_name 2>/dev/null
-	echo 1 > $G/link_2500 2>/dev/null
-	echo 1 > $G/tx 2>/dev/null
-	echo 1 > $G/rx 2>/dev/null
-	echo netdev > $Y/trigger 2>/dev/null
-	echo lan1 > $Y/device_name 2>/dev/null
-	echo 1 > $Y/link_1000 2>/dev/null
-	[ "$(cat $G/link_2500 2>/dev/null)" = "1" ] && [ "$(cat $Y/link_1000 2>/dev/null)" = "1" ]
-}
-
 start_service() {
 	# wan (RTL8261BE): PHY LED registers via MMD30, hardware offload
-	# (no LED sysfs on this PHY; registers reset on reboot -> rewrite at boot)
-	# green = link(2.5G/5G) + activity, amber = off (PHY force-on bit removed)
+	# green = link(2.5G/5G) + activity, amber = off
 	if command -v phytool >/dev/null 2>&1 && [ -d /sys/class/net/wan ]; then
 		phytool write wan/0x00:30/21 0x0000 2>/dev/null  # LED0 L (factory)
 		phytool write wan/0x00:30/22 0x0200 2>/dev/null  # LED0 H: amber off
@@ -39,19 +19,6 @@ start_service() {
 		phytool write wan/0x00:30/28 0x0200 2>/dev/null
 		phytool write wan/0x00:30/29 0x0015 2>/dev/null  # LED4 (factory)
 		phytool write wan/0x00:30/30 0x0200 2>/dev/null
-	fi
-	# lan1 (QCA8081): sysfs LED via kernel driver offload.
-	# Driver offload init bug: on boot, LED rules are not programmed to the
-	# PHY until the mdio driver is rebound. Rebind, then config; retry for
-	# slow LED classdev re-registration / hw_control timing.
-	if [ -d "/sys/bus/mdio_bus/drivers/$LAN1_DRV" ]; then
-		echo "$LAN1_PHY" > "/sys/bus/mdio_bus/drivers/$LAN1_DRV/unbind" 2>/dev/null
-		sleep 2
-		echo "$LAN1_PHY" > "/sys/bus/mdio_bus/drivers/$LAN1_DRV/bind" 2>/dev/null
-		sleep 5
-		lan1_cfg || {
-			sleep 8; lan1_cfg || { sleep 10; lan1_cfg; }
-		} >/dev/null 2>&1 &
 	fi
 	procd_open_instance
 	procd_set_param command /bin/sh /usr/bin/ledctl
