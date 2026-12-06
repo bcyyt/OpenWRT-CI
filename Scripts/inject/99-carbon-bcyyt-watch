@@ -1,0 +1,7 @@
+#!/bin/sh
+# 首启: 建立补丁版基线备份 + 注册 cron 守护(主题升级覆盖后自动恢复)
+[ -x /usr/lib/carbon-bcyyt-watch.sh ] || exit 0
+/usr/lib/carbon-bcyyt-watch.sh
+grep -q carbon-bcyyt-watch /etc/crontabs/root 2>/dev/null || \
+    echo '*/5 * * * * /usr/lib/carbon-bcyyt-watch.sh' >> /etc/crontabs/root
+exit 0
