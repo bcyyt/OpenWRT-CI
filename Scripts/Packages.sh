@@ -99,6 +99,14 @@ if [ "$CB_FETCH_OK" = "1" ]; then
         "$CB_DIR/files/www/luci-static/carbon/carbon.js" \
         "$CB_DIR/files/www/luci-static/resources/menu-carbon.js" \
         || echo "carbon: WARN 补丁注入失败(非致命, 官方原版继续)"
+    # bcyyt 升级覆盖守护: watch 脚本 + 首启 uci-defaults(基线备份+cron)
+    if [ "$CB_FETCH_OK" = "1" ]; then
+        install -D -m 755 "$GITHUB_WORKSPACE/Scripts/inject/carbon-bcyyt-watch.sh" \
+            "$CB_DIR/files/usr/lib/carbon-bcyyt-watch.sh"
+        install -D -m 755 "$GITHUB_WORKSPACE/Scripts/inject/99-carbon-bcyyt-watch" \
+            "$CB_DIR/files/etc/uci-defaults/99-carbon-bcyyt-watch"
+        echo "carbon: 升级覆盖守护已装配(watch+uci-defaults)"
+    fi
 else
     echo "carbon: WARN 官方拉取/解包失败, 回退静态快照版 1.2.0"
     cp -a "$GITHUB_WORKSPACE/Scripts/carbon-theme/." "$CB_DIR/files/"
