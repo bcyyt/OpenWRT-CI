@@ -6,7 +6,7 @@ name: QCB-ALL
 
 #CI计划
 on:
-  #定时编译：每天北京时间 02:10（UTC 18:10，凌晨档）
+  #定时编译：每天北京时间 02:10（UTC 18:10，凌晨档四线错峰第2位）
   schedule:
     - cron: '10 18 * * *'
   #手动编译
@@ -36,26 +36,22 @@ jobs:
         #carbon/argon/vantage 三主题 × WIFI 全量/纯有线 双腿 + FWX 单配
         #(fanchmwrt 企业防火墙全家桶, WRT_FWX 开关按 CONFIG 自动判定)
         #缓存键 wrt-SOURCE-BRANCH-TARGET-HASH 与主题无关, 七腿共享无冲突
+        CONFIG: [IPQ95XX, IPQ95XX-WIFI-NO, IPQ95XX-FWX]
+        THEME: [carbon, argon, vantage, fanchmwrt]
         SOURCE: [VIKINGYFY/immortalwrt]
         BRANCH: [owrt]
-        include:
-          #Carbon 主题（原 QCB-CARBON, 2026-11-28 由 QCB-ARGON 拆分）
-          - CONFIG: IPQ95XX
-            THEME: carbon
-          - CONFIG: IPQ95XX-WIFI-NO
-            THEME: carbon
-          #Argon 主题（原 QCB-ARGON, 界面 Argon 原生）
-          - CONFIG: IPQ95XX
-            THEME: argon
-          - CONFIG: IPQ95XX-WIFI-NO
-            THEME: argon
-          #vantage 主题（QCB-ALL 原双腿, statusmon/zte-wifi/三补丁注入）
-          - CONFIG: IPQ95XX
-            THEME: vantage
-          - CONFIG: IPQ95XX-WIFI-NO
-            THEME: vantage
-          #FWX 全家桶（原 QCB-FWX, fanchmwrt 主题 + FWX.sh 注入开关）
+        exclude:
+          #FWX 配置腿只保留 fanchmwrt 主题（全家桶由 FWX.sh 注入）
           - CONFIG: IPQ95XX-FWX
+            THEME: carbon
+          - CONFIG: IPQ95XX-FWX
+            THEME: argon
+          - CONFIG: IPQ95XX-FWX
+            THEME: vantage
+          #fanchmwrt 主题只属于 FWX 腿
+          - CONFIG: IPQ95XX
+            THEME: fanchmwrt
+          - CONFIG: IPQ95XX-WIFI-NO
             THEME: fanchmwrt
 
     #调用公用编译核心WRT-CORE.yml
