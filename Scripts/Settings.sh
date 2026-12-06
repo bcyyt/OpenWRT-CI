@@ -541,12 +541,14 @@ PYLED
         cp "$GITHUB_WORKSPACE/Scripts/inject/01_leds" ./$BD/01_leds
         [ -f ./$BD/01_leds ] && echo "网口LED: board.d 01_leds 规则已注入（首启生成 LED 段, 全硬件 offload）"
         # uci-defaults 自愈版：保留配置刷机后首次启动也执行（board.d 只跑首启），
-        # 幂等（LED 段已存在不覆盖），非 SBE1V1K 板静默跳过
-        UD=package/base-files/files/etc/uci-defaults
+        # 幂等（LED 段已存在不覆盖），非 SBE1V1K 板静默跳过。
+        # 必须走 target overlay（rootfs 装配直叠）：package/base-files/files 走
+        # ipk 打包，缓存命中时不重打包，文件会丢（15.19 版实测缺此文件）
+        UD=target/linux/qualcommbe/ipq95xx/base-files/etc/uci-defaults
         mkdir -p ./$UD
         cp "$GITHUB_WORKSPACE/Scripts/inject/99-port-leds" ./$UD/99-port-leds
         chmod +x ./$UD/99-port-leds
-        [ -f ./$UD/99-port-leds ] && echo "网口LED: uci-defaults 99-port-leds 已注入（保留配置刷机自愈）"
+        [ -f ./$UD/99-port-leds ] && echo "网口LED: uci-defaults 99-port-leds 已注入（target overlay, 保留配置刷机自愈）"
 fi
 
 #===wan6 开机竞态自愈（2026-11-27 SBE1V1K 实机验证，详 TROUBLESHOOTING.md 坑4）===
