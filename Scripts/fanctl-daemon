@@ -63,7 +63,8 @@ while :; do
 	fi
 	cpu=0; phy=0; nss=0; nand=0; wifi=0; soc=0
 	for h in /sys/class/hwmon/hwmon*; do
-		read t < $h/temp1_input 2>/dev/null || continue
+		[ -e "$h/temp1_input" ] || continue
+		read t < "$h/temp1_input" 2>/dev/null || continue
 		read hname < $h/name 2>/dev/null
 		case "$hname" in
 			cpu*[-_]thermal)    [ "$t" -gt "$cpu" ]  && cpu=$t ;;
