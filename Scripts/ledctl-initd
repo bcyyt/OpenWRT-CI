@@ -1,13 +1,37 @@
 #!/bin/sh /etc/rc.common
-# ledctl: SBE1V1K LED init - wan (RTL8261BE) PHY port LEDs + RGB status daemon
-# lan1 (QCA8081) stays at factory defaults (no LED management, no rebind -
-# rebind breaks netifd association on some boots).
+# ledctl: SBE1V1K port LEDs - lan1 (QCA8081 sysfs offload) + wan (RTL8261BE
+# MMD30) + RGB status daemon
+#
+# lan1: green = 2.5G link + tx/rx activity, yellow = 1000M link
+#   via kernel LED offload (hw blink on PHY, zero CPU)
+#   - rate bit MUST be written FIRST after device_name: once hw_control
+#     migrates the rule, later rate-bit writes are rejected (EINVAL)
+#   - no mdio rebind here: rebind breaks netifd association on some boots.
+#     If offload is wedged (params rejected), fall back to a PHY soft reset
+#     (BMCR reset is network-safe, carrier re-negotiates automatically).
+# wan: green = 2.5G/5G link + activity, amber = off (MMD30 PHY regs)
 START=99
 USE_PROCD=1
 
+lan1_cfg() {
+	local G=/sys/class/leds/90000.mdio-1:1c:green:lan
+	local Y=/sys/class/leds/90000.mdio-1:1c:yellow:lan
+	[ -d "$G" ] && [ -d "$Y" ] || return 1
+	echo netdev > $G/trigger 2>/dev/null
+	echo lan1 > $G/device_name 2>/dev/null
+	echo 1 > $G/link_2500 2>/dev/null
+	echo 1 > $G/tx 2>/dev/null
+	echo 1 > $G/rx 2>/dev/null
+	echo netdev > $Y/trigger 2>/dev/null
+	echo lan1 > $Y/device_name 2>/dev/null
+	echo 1 > $Y/link_1000 2>/dev/null
+	[ "$(cat $G/link_2500 2>/dev/null)" = "1" ] \
+		&& [ "$(cat $G/tx 2>/dev/null)" = "1" ] \
+		&& [ "$(cat $Y/link_1000 2>/dev/null)" = "1" ]
+}
+
 start_service() {
 	# wan (RTL8261BE): PHY LED registers via MMD30, hardware offload
-	# green = link(2.5G/5G) + activity, amber = off
 	if command -v phytool >/dev/null 2>&1 && [ -d /sys/class/net/wan ]; then
 		phytool write wan/0x00:30/21 0x0000 2>/dev/null  # LED0 L (factory)
 		phytool write wan/0x00:30/22 0x0200 2>/dev/null  # LED0 H: amber off
@@ -20,6 +44,21 @@ start_service() {
 		phytool write wan/0x00:30/29 0x0015 2>/dev/null  # LED4 (factory)
 		phytool write wan/0x00:30/30 0x0200 2>/dev/null
 	fi
+	# lan1: sysfs offload config (rate-bit-first order), retry with
+	# network-safe PHY soft reset if offload params are rejected
+	(
+		sleep 5
+		lan1_cfg || {
+			sleep 10
+			lan1_cfg
+		} || {
+			# PHY soft reset clears wedged offload state; carrier
+			# re-negotiates automatically (network-safe, verified)
+				phytool write lan1/0x00:0/0 0x8000 2>/dev/null
+				sleep 12
+				lan1_cfg
+			} || true
+	) >/dev/null 2>&1 &
 	procd_open_instance
 	procd_set_param command /bin/sh /usr/bin/ledctl
 	procd_set_param respawn 3600 5 0
