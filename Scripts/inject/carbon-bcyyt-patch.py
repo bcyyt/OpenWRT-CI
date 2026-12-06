@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
-"""carbon 1.2.x bcyyt 补丁注入器 v2（menu-carbon 6块 + carbon.js 4块）
-menu-carbon: netDevAll/devStats直读/ifaceStatus/zte声明/温度slice24+mdio改名
+"""carbon 1.2.x bcyyt 补丁注入器 v5（最小集: PHY温度+ZTE徽章+IPv6）（menu-carbon 6块 + carbon.js 3块）
+menu-carbon: zte声明(M4)/温度slice24+mdio改名(M5/M6)
+v5: 撤销流量修正(M1-M3/C3)与接口速率行(C4-C7)按需求用主题默认;
+C2 修正 O.zte→y.zte; 新增管道闭环 P1-P3 让 ZTE 数据进渲染。
 carbon.js:  mergeDevices zte / ZTE徽章渲染 / trafficSources PPPoE物理口
+(v4: 撤销接口速率行C4-C7——Ce在Ae前跑ifaceStats未初始化致渲染管道崩,
+ 客户端列表消失; 按需求接口卡用主题默认)
 幂等: 已注入则跳过; 锚点缺失告警跳过（上游新版本结构变化需人工适配）。
 用法: carbon-bcyyt-patch.py <carbon.js> <menu-carbon.js>
 """
@@ -88,19 +92,6 @@ def main(carbon_path, menu_path):
     # ============ menu-carbon.js: 6 块 ============
     menu = open(menu_path).read()
 
-    # M1: netDevAll（cpuStat 后 interfaces 前）
-    menu = patch(menu, "\tcpuStat: () => fs.read('/proc/stat'),\n", NETDEVALL,
-                 name="M1: netDevAll 全量读")
-
-    # M2: devStats 直读替换
-    menu = patch(menu, DEVSTATS_OLD, None, name="M2: devStats 直读",
-                 replace_with=DEVSTATS_NEW)
-
-    # M3: ifaceStatus（netDevices 行后）
-    menu = patch(menu,
-        "\tnetDevices: () => callNetDevs().then((r) => (r && typeof r === 'object' && Object.keys(r).length) ? r : null),\n",
-        IFACESTATUS, name="M3: ifaceStatus 物理层")
-
     # M4: zte 声明（neighbors 后）
     menu = patch(menu, "\tneighbors: () => fs.read('/proc/net/arp'),\n", ZTE_BLOCK,
                  name="M4: zte 声明")
@@ -129,43 +120,26 @@ def main(carbon_path, menu_path):
 
     src = patch(src,
         've(ae||l("Wi-Fi"))+"</span>"}):null,',
-        'O.zte?a("span",{class:"cb-tag cb-tag-zte",title:(O.zte.node||"ZTE mesh")+(O.zte.band?" · "+O.zte.band:"")+(O.zte.rssi<0?" · 信号"+O.zte.rssi+"dBm":"")+(O.zte.dur>0?" · 在线"+(O.zte.dur<3600?Math.floor(O.zte.dur/60)+"分钟":(O.zte.dur/3600).toFixed(1)+"小时"):"")+" · ↓"+(O.zte.downTxt||"0Kbps")+" ↑"+(O.zte.upTxt||"0Kbps"),html:\'<span class="cb-tag-text">\'+ve(O.zte.node||"ZTE mesh")+(O.zte.band?" · "+ve(O.zte.band):"")+(O.zte.rssi<0?" · "+O.zte.rssi+"dBm":"")+\'</span><span class="cb-zte-rate">\'+((O.zte.up||0)+(O.zte.down||0)>0?" · ↓"+O.zte.downTxt+" ↑"+O.zte.upTxt:"")+\'</span>\'}):null,',
+        'y.zte?a("span",{class:"cb-tag cb-tag-zte",title:(y.zte.node||"ZTE mesh")+(y.zte.band?" · "+y.zte.band:"")+(y.zte.rssi<0?" · 信号"+y.zte.rssi+"dBm":"")+(y.zte.dur>0?" · 在线"+(y.zte.dur<3600?Math.floor(y.zte.dur/60)+"分钟":(y.zte.dur/3600).toFixed(1)+"小时"):"")+" · ↓"+(y.zte.downTxt||"0Kbps")+" ↑"+(y.zte.upTxt||"0Kbps"),html:\'<span class="cb-tag-text">\'+ve(y.zte.node||"ZTE mesh")+(y.zte.band?" · "+ve(y.zte.band):"")+(y.zte.rssi<0?" · "+y.zte.rssi+"dBm":"")+\'</span><span class="cb-zte-rate">\'+((y.zte.up||0)+(y.zte.down||0)>0?" · ↓"+y.zte.downTxt+" ↑"+y.zte.upTxt:"")+\'</span>\'}):null,',
         name="C2: ZTE 徽章渲染")
 
+    # P1: 管道第9项 zte(y[8])
     src = patch(src,
-        'let p=s.find(b=>b.dev===r);p||(s.push(p={dev:r,alt:u.device,names:[]}),c[r]=!0),p.names.push((u.interface||"").toUpperCase())',
-        None, name="C3: trafficSources PPPoE 修正",
-        replace_with=
-        '/* bcyyt: PPE hw offload 绕过 pppoe-wan 软件计数器, 主计数改走物理口 */'
-        'let U=r,V=u.device;if(U!==V&&/^ppp/.test(U)&&(u.device&&!/^lo$/.test(u.device))){const w=U;U=V;V=w}'
-        'let p=s.find(b=>b.dev===U);p||(s.push(p={dev:U,alt:V,names:[]}),c[U]=!0),p.names.push((u.interface||"").toUpperCase())')
+        'g?_(t.allDevices):Promise.resolve(void 0)]),O=se(A);',
+        None, name="P1: 管道 zte 项", key=",i.leases&&t.zte?",
+        replace_with='g?_(t.allDevices):Promise.resolve(void 0),i.leases&&t.zte?_(()=>t.zte()):Promise.resolve(null)]),O=se(A);')
 
-
-    # C4: fe 渲染行加 cb-iface-rate span（数组内插入）
+    # P2: 管道后存 o.zte
     src = patch(src,
-        'g?a("span",{class:"cb-mono",text:g}):null])',
-        None, name="C4: 接口速率行 span",
-        replace_with='g?a("span",{class:"cb-mono",text:g}):null,a("span",{class:"cb-list-sub cb-iface-rate","data-iface":d.interface||"",text:""})])')
+        'g&&O.allDevices&&!o.allDevs&&y[7]&&typeof y[7]=="object"&&!Array.isArray(y[7])&&(o.allDevs=y[7])',
+        ',h&&y[8]&&Array.isArray(y[8])&&(o.zte=y[8])',
+        name="P2: o.zte 存储")
 
-    # C5: fe 体内尾调 Ce()
+    # P3: mergeDevices 调用传 zte
     src = patch(src,
-        'text:l(y?"Connected":"Not connected")})]))})',
-        ',Ce()',
-        name="C5: fe 尾 Ce() 调用", key=',Ce()}function Ie(){')
-
-    # C6: Ce + Ae 函数定义（fe 与 Ie 之间）
-    src = patch(src,
-        'function Ie(){if(!f.clients)return;const i=o.rateData;',
-        None, name="C6: Ce+Ae 引擎定义",
-        replace_with=CE_AE_DEF + 'function Ie(){if(!f.clients)return;const i=o.rateData;')
-
-    # C7: 数据刷新调度加 Ae()
-    src = patch(src,
-        'o.fetched.ifs=!0,M&&y[6]&&typeof y[6]=="object"&&(o.netdevs=y[6],o.netdevsAt=Date.now()),W(),H(),fe(),$&&$.refreshSources()}',
-        None, name="C7: 调度 Ae()", key=",Ae(),$&&",
-        replace_with='o.fetched.ifs=!0,M&&y[6]&&typeof y[6]=="object"&&(o.netdevs=y[6],o.netdevsAt=Date.now()),W(),H(),fe(),Ae(),$&&$.refreshSources()}')
-
-    open(carbon_path, "w").write(src)
+        'hints:o.hints,bands:o.apsBands})',
+        None, name="P3: mergeDevices zte 参数",
+        replace_with='hints:o.hints,bands:o.apsBands,zte:o.zte||null})')
 
     open(carbon_path, "w").write(src)
     print("完成")
