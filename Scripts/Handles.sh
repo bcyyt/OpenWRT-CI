@@ -47,7 +47,7 @@ FIX "theme-carbon-badges" "$PACKAGE_PATH/luci-theme-carbon" bash -c '
         grep -q carbon-bcyyt "$FT" && exit 0
         # footer 2026-11-28 改版本化 mc_name 后 require 行形态二选一, 都认
         grep -qE "L.require\((.menu-carbon.|.)\{\{ mc_name \}\}.\)" "$FT" || exit 1
-        sed -i "/<script>L.require/a\\t\t<script src=\"/luci-static/resources/carbon-bcyyt.js?v=bcy310\"></script> <!-- bcyyt badges -->" "$FT"
+        sed -i "/<script>L.require/a\\t\t<script src=\"/luci-static/resources/carbon-bcyyt.js?v=bcy311\"></script> <!-- bcyyt badges -->" "$FT"
 ' _ "$PACKAGE_PATH/luci-theme-carbon"
 # 清理: argon FIX 守卫目录 $PACKAGE_PATH/luci-theme-argon 在 carbon 线不存在, 自动跳过
 
