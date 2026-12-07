@@ -1,4 +1,6 @@
 /* carbon-bcyyt v3.7 — PPE 环+明细 / IPv6 完整显示 / CPU 环点击历史曲线
+ * v3.13: 分端保底——v3.12 的 main 220px 固定在手机窄行把侧列挤坏(用户反馈),
+ *        手机(<768px)改 45% 自适应, 桌面保持 220px; aside 收缩两端通用
  * v3.12: aside 收缩方案——45% 保底把 aside(shrink:0) 挤出卡片致跨卡文字叠印(用户反馈),
  *        改 main 固定 220px 保底 + aside 可收缩 + MAC 省略号, 动态验证: 拆断0/溢出0
  * v3.11: 客户端主列保底宽(IP 竖排修复)
@@ -64,6 +66,8 @@
                         /* 列表主列保底宽度: 官方 .cb-list-main{min-width:0} 允许被右侧租约/MAC列
                            压缩到 1 字符宽, IP 任何 break 策略都会逐字符竖排; 45% 保底后 IP 单行 */
                         '.cb-clients .cb-list-main{min-width:220px !important}' +
+                        /* 手机窄行 220px 固定保底吃满行宽把侧列挤坏, 手机改 45% 自适应保底 */
+                        '@media(max-width:767px){.cb-clients .cb-list-main{min-width:45% !important}}' +
                         /* 官方 aside flex:0 0 auto(shrink:0) 不可收缩——main 保底后 aside 被挤出卡片,
                            跨卡片文字叠印; 改可收缩+MAC 省略号, 总宽恒不超行宽 */
                         '.cb-clients .cb-list-aside{flex-shrink:1 !important;min-width:0 !important;overflow:hidden}' +
