@@ -1,6 +1,7 @@
 /* carbon-bcyyt v3.7 — PPE 环+明细 / IPv6 完整显示 / CPU 环点击历史曲线
- * v3.9: 列表行(.cb-list-sub)放开单行省略号截断——设备IP手机上被'192.168.10...'截断,
- *       允许换行+break-all完整显示
+ * v3.10: break-all→overflow-wrap:break-word——桌面端IP在数字中间断行/竖排(用户截图反馈),
+ *        break-word 只在整词放不下时于空格处换行, IP 永不拆断, 手机完整/桌面单行
+ * v3.9: 列表行(.cb-list-sub)放开单行省略号截断(手机IP完整显示)
  * v3.8: ZTE 徽章只改色不改模式——仅 background/color 两条,
  *       显示模式(圆角/padding/换行/光标)完全继承通用 .cb-tag(用户需求)
  * v3.7: ZTE 徽章 teal 配色迁移; 速率行恢复显示(用户反馈 v3.6 隐藏后不如灰色版全), 去除截断全单行显示
@@ -56,7 +57,7 @@
                         'color:var(--cb-teal)}' +
                         /* 列表行(设备IP/接口等)放开单行省略号截断, 允许换行完整显示(手机) */
                         '.cb-list-sub{white-space:normal !important;overflow:visible !important;' +
-                        'text-overflow:clip !important;word-break:break-all;line-height:1.45}' +
+                        'text-overflow:clip !important;overflow-wrap:break-word;line-height:1.45}' +
                         /* IPv6 完整显示: 放开 nowrap+ellipsis, 允许在任意字符处换行 (手机/电脑通用) */
                         '.cb-ip6{white-space:normal !important;word-break:break-all !important;' +
                         'overflow:visible !important;text-overflow:clip !important;line-height:1.45 !important;display:inline-block !important;max-width:100% !important}' +
