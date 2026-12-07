@@ -1,6 +1,7 @@
 /* carbon-bcyyt v3.7 — PPE 环+明细 / IPv6 完整显示 / CPU 环点击历史曲线
- * v3.11: 客户端主列保底 45% 宽——右列挤压缩到 1 字符宽时 IP 仍逐字符竖排,
- *        min-width 兜底后 IP 单行(实机动态注入验证: 拆断 1→0)
+ * v3.12: aside 收缩方案——45% 保底把 aside(shrink:0) 挤出卡片致跨卡文字叠印(用户反馈),
+ *        改 main 固定 220px 保底 + aside 可收缩 + MAC 省略号, 动态验证: 拆断0/溢出0
+ * v3.11: 客户端主列保底宽(IP 竖排修复)
  * v3.10: break-all→overflow-wrap:break-word——桌面端IP在数字中间断行/竖排(用户截图反馈),
  *        break-word 只在整词放不下时于空格处换行, IP 永不拆断, 手机完整/桌面单行
  * v3.9: 列表行(.cb-list-sub)放开单行省略号截断(手机IP完整显示)
@@ -62,7 +63,11 @@
                         'text-overflow:clip !important;overflow-wrap:break-word;line-height:1.45}' +
                         /* 列表主列保底宽度: 官方 .cb-list-main{min-width:0} 允许被右侧租约/MAC列
                            压缩到 1 字符宽, IP 任何 break 策略都会逐字符竖排; 45% 保底后 IP 单行 */
-                        '.cb-clients .cb-list-main{min-width:45% !important}' +
+                        '.cb-clients .cb-list-main{min-width:220px !important}' +
+                        /* 官方 aside flex:0 0 auto(shrink:0) 不可收缩——main 保底后 aside 被挤出卡片,
+                           跨卡片文字叠印; 改可收缩+MAC 省略号, 总宽恒不超行宽 */
+                        '.cb-clients .cb-list-aside{flex-shrink:1 !important;min-width:0 !important;overflow:hidden}' +
+                        '.cb-clients .cb-list-aside .cb-mono{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}' +
                         /* IPv6 完整显示: 放开 nowrap+ellipsis, 允许在任意字符处换行 (手机/电脑通用) */
                         '.cb-ip6{white-space:normal !important;word-break:break-all !important;' +
                         'overflow:visible !important;text-overflow:clip !important;line-height:1.45 !important;display:inline-block !important;max-width:100% !important}' +
