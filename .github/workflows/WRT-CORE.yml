@@ -353,7 +353,9 @@ jobs:
               NAME=$(basename $FILE | cut -d '.' -f 1 | grep -io "\($WRT_TARGET\).*")
               #2026-11-24: 文件名加主题段——QCB-ALL(vantage) 与 QCB-ARGON(argon) 同源码
               #同配置出同名固件的问题根治（此前只能靠时间戳盲猜）
-              NEW_FILE="$NAME"-"$WRT_INFO"-"$WRT_BRANCH"-"$WRT_THEME"-"$WRT_WIFI"-"$WRT_DATE"."$EXT"
+              #2026-12-08: 再加配置段(WRT_CONFIG)——IPQ95XX 与 IPQ95XX-CA 同主题
+              #(carbon)不同物理口布局, 仅主题+时间戳已无法区分, 配置段根治
+              NEW_FILE="$NAME"-"$WRT_INFO"-"$WRT_CONFIG"-"$WRT_BRANCH"-"$WRT_THEME"-"$WRT_WIFI"-"$WRT_DATE"."$EXT"
               mv -f $FILE ./upload/$NEW_FILE
             done
 
@@ -363,32 +365,44 @@ jobs:
           fi
 
       - name: Release Firmware
-        uses: softprops/action-gh-release@master
-        with:
-          tag_name: ${{env.WRT_CONFIG}}-${{env.WRT_INFO}}-${{env.WRT_BRANCH}}-${{env.WRT_THEME}}-${{env.WRT_DATE}}
-          files: ./wrt/upload/*.*
-          body: |
-            这是个平台固件包，内含多个设备！
-            请注意选择你需要的设备固件！
-            不要问，刷就完事了！
+        #2026-12-08 三改:
+        #①TEST 不再建 Release——此前 TEST 也发 Config 占位(1文件)塞爆页面
+        #②每轮 run 合并为一个 Release(tag {workflow}-{run_number}), 全部腿上传同一
+        #  Release; 8 腿并发创建竞争用 view→create→重试 化解(输家重试时 view 命中)
+        #③固件文件名已带 WRT_CONFIG 段(见 Package Firmware), 同 Release 内按名识腿
+        #保留: 本 workflow 合并 Release 只留最新 3 个(更旧的 Release+tag 一并删)
+        if: ${{ !inputs.WRT_TEST }}
+        env:
+          GITHUB_TOKEN: ${{secrets.GITHUB_TOKEN}}
+          GH_REPO: ${{github.repository}}
+        run: |
+          set -euo pipefail
+          TAG="${{github.workflow}}-${{github.run_number}}"
+          for i in 1 2 3 4 5; do
+            gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1 && break
+            gh release create "$TAG" --repo "$GH_REPO" \
+              --title "$TAG · $WRT_DATE" \
+              --notes "每轮构建合并发布（${{github.workflow}} run #${{github.run_number}}）。
 
-            全系带开源硬件加速，别问了！
+          内含多条腿的固件，文件名中的配置段（如 IPQ95XX / IPQ95XX-CA / IPQ95XX-WIFI-NO）即腿标识。
+          这是个平台固件包！请注意选择你需要的设备固件！不要问，刷就完事了！
 
-            源码：${{env.WRT_REPO}}
-            分支：${{env.WRT_BRANCH}}
-            提交：${{env.WRT_HASH}}
-
-            配置：${{env.WRT_CONFIG}}
-            平台：${{env.WRT_TARGET}}
-
-            登录地址：${{env.WRT_IP}}
-            登录密码：${{env.WRT_PW}}
-
-            WIFI名称：${{env.WRT_SSID}}
-            WIFI密码：${{env.WRT_WORD}}
-
-            内核版本：${{env.WRT_KVER}}
-            插件列表：${{env.WRT_LIST}}
+          源码：${{env.WRT_REPO}}
+          提交：${{env.WRT_HASH}}
+          登录地址：${{env.WRT_IP}}" \
+              >/dev/null 2>&1 && break
+            sleep $(( (RANDOM % 15) + 5 ))
+          done
+          gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1 \
+            || { echo "::error::合并 Release $TAG 创建失败"; exit 1; }
+          gh release upload "$TAG" ./wrt/upload/* --repo "$GH_REPO" --clobber
+          echo "✅ 已上传至合并 Release: $TAG"
+          gh release list --repo "$GH_REPO" --limit 60 --json tagName --jq '.[].tagName' \
+            | grep -E "^${{github.workflow}}-[0-9]+$" \
+            | sed -n '4,$p' \
+            | while read -r t; do
+                gh release delete "$t" --repo "$GH_REPO" --cleanup-tag --yes || true
+              done
 
   cache-rollover:
     name: Roll cache generations
