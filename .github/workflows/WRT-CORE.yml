@@ -340,7 +340,7 @@ jobs:
         run: |
           cd ./wrt/ && mkdir ./upload/
 
-          cp -f ./.config ./upload/Config-"$WRT_CONFIG"-"$WRT_INFO"-"$WRT_BRANCH"-"$WRT_DATE".txt
+          cp -f ./.config ./upload/Config-"$WRT_CONFIG"-"$WRT_THEME"-"$WRT_DATE".txt
 
           if [[ "$WRT_TEST" != 'true' ]]; then
             echo "WRT_KVER=$(find ./bin/targets/ -type f -name "*.manifest" -exec grep -oP '^kernel - \K[\d\.]+' {} \;)" >> $GITHUB_ENV
@@ -351,11 +351,22 @@ jobs:
             for FILE in $(find ./bin/targets/ -type f -iname "*$WRT_TARGET*") ; do
               EXT=$(basename $FILE | cut -d '.' -f 2-)
               NAME=$(basename $FILE | cut -d '.' -f 1 | grep -io "\($WRT_TARGET\).*")
-              #2026-11-24: 文件名加主题段——QCB-ALL(vantage) 与 QCB-ARGON(argon) 同源码
-              #同配置出同名固件的问题根治（此前只能靠时间戳盲猜）
-              #2026-12-08: 再加配置段(WRT_CONFIG)——IPQ95XX 与 IPQ95XX-CA 同主题
-              #(carbon)不同物理口布局, 仅主题+时间戳已无法区分, 配置段根治
-              NEW_FILE="$NAME"-"$WRT_INFO"-"$WRT_CONFIG"-"$WRT_BRANCH"-"$WRT_THEME"-"$WRT_WIFI"-"$WRT_DATE"."$EXT"
+              #2026-12-08: 文件名大瘦身(109→79字符): 只留 设备-类型-配置-主题-WIFI-日期
+              #砍: {target}-{subtarget}- 前缀 / -squashfs(唯一fs) / 源(VIKINGYFY) / 分支(owrt)
+              #WIFI 段保留(用户要求): IPQ95XX*/MEDIATEK* 全无线腿 none→WIFI-YES,
+              #  WIFI-NO 腿原样; 无无线平台(x86/rockchip/airoha)不虚标保持 none
+              #保留: 设备id + factory/sysupgrade(刷机方式) + 配置 + 主题 + 日期;
+              #  manifest 与 PREFIX 同名剥空则保留原名
+              PREFIX="$WRT_TARGET"; [ -n "$WRT_SUBTARGET" ] && PREFIX="$WRT_TARGET-$WRT_SUBTARGET"
+              SHORT=$(echo "$NAME" | sed -E "s/^${PREFIX}-//; s/-squashfs//")
+              [ -n "$SHORT" ] && NAME="$SHORT"
+              WIFI_TAG="$WRT_WIFI"
+              if [ "$WIFI_TAG" = "none" ]; then
+                case "$WRT_CONFIG" in
+                  IPQ95XX*|MEDIATEK-*) WIFI_TAG="WIFI-YES" ;;
+                esac
+              fi
+              NEW_FILE="$NAME-$WRT_CONFIG-$WRT_THEME-$WIFI_TAG-$WRT_DATE.$EXT"
               mv -f $FILE ./upload/$NEW_FILE
             done
 
