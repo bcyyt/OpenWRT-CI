@@ -57,6 +57,13 @@ jobs:
             THEME: fanchmwrt
           - CONFIG: IPQ95XX-WIFI-NO
             THEME: fanchmwrt
+          #CA 线（物理口互换+双WAN默认）只保留 carbon 主题
+          - CONFIG: IPQ95XX-CA
+            THEME: argon
+          - CONFIG: IPQ95XX-CA
+            THEME: vantage
+          - CONFIG: IPQ95XX-CA
+            THEME: fanchmwrt
 
     #调用公用编译核心WRT-CORE.yml
     uses: ./.github/workflows/WRT-CORE.yml
