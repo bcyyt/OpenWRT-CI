@@ -38,9 +38,10 @@ jobs:
         #CA 线（2026-12-08, QCB-CARBON 基础）: wan/lan1 物理口互换(DTS 标签+MAC)——
         #2.5G口(原lan1)→wan 上行, 10G口(原wan)→lan1 唯一LAN(br-lan) /
         #lan3→wan2(DHCP,IPTV) / lan2 空闲不入桥, 仅 carbon 一腿
+        #CA-WIFI-NO 线（2026-12-09）: 纯有线 CA 形态(无线栈剥离+CA 换口), 亦仅 carbon 一腿
         #互换+网络默认由 Settings.sh IPQ95XX-CA 段注入, LED 规则同步跟随物理口
         #缓存键 wrt-SOURCE-BRANCH-TARGET-HASH 与主题无关, 八腿共享无冲突
-        CONFIG: [IPQ95XX, IPQ95XX-WIFI-NO, IPQ95XX-FWX, IPQ95XX-CA]
+        CONFIG: [IPQ95XX, IPQ95XX-WIFI-NO, IPQ95XX-FWX, IPQ95XX-CA, IPQ95XX-CA-WIFI-NO]
         THEME: [carbon, argon, vantage, fanchmwrt]
         SOURCE: [VIKINGYFY/immortalwrt]
         BRANCH: [owrt]
@@ -63,6 +64,13 @@ jobs:
           - CONFIG: IPQ95XX-CA
             THEME: vantage
           - CONFIG: IPQ95XX-CA
+            THEME: fanchmwrt
+          #CA-WIFI-NO 线（纯有线 CA）同样只保留 carbon 主题
+          - CONFIG: IPQ95XX-CA-WIFI-NO
+            THEME: argon
+          - CONFIG: IPQ95XX-CA-WIFI-NO
+            THEME: vantage
+          - CONFIG: IPQ95XX-CA-WIFI-NO
             THEME: fanchmwrt
 
     #调用公用编译核心WRT-CORE.yml

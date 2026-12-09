@@ -273,7 +273,7 @@ fi
 #   状态监控以"原生独立页面"方案恢复——luci-app-statusmon-dash 全功能仪表盘页
 # 2026-11-19: CS 线已整体下线删除（workflow + Config）
 case "$WRT_CONFIG" in
-  MEDIATEK-WIFI-*|IPQ95XX|IPQ95XX-CA)
+  MEDIATEK-WIFI-*|IPQ95XX|IPQ95XX-CA|IPQ95XX-CA-WIFI-NO)
         # adash（2026-11-24）：IPQ95XX 按主题分流——vantage 走 statusmon 后端，
         # argon/carbon（QCB 线）走 luci-app-adash（2026-11-28 减配：CGI+cron 后端
         # + Carbon 徽章层，页面已裁撤，无常驻采样）
@@ -304,7 +304,7 @@ esac
 #仪表盘保留（有线侧监控全功能）；zte-wifi 双线拆分（2026-11-28）：argon 线还原
 #11-23 起的编入状态，仅 Carbon 线随实机卸载剥离
 case "$WRT_CONFIG" in
-  IPQ95XX-WIFI-NO|LEDE-IPQ95XX-WIFI-NO)
+  IPQ95XX-WIFI-NO|IPQ95XX-CA-WIFI-NO|LEDE-IPQ95XX-WIFI-NO)
         #2026-11-21: LEDE 纯有线线并入（无线剥离逻辑同源，lede ipq95xx.mk 设备定义与 owrt 一字不差）
         #仪表盘后端按主题门控：bootstrap 非 v 主题线不编入 statusmon（同 2026-11-21 LEDE 决策）
         #2026-11-24: argon 主题（QCB-ARGON 线）→ luci-app-adash 低 CPU 仪表盘
@@ -558,7 +558,7 @@ fi
 #      vendorid SCITV, 不抢默认路由/DNS), lan2 空闲不入桥。LED 规则 netdev 绑定
 #      同步互换——灯跟物理口不跟逻辑名(sysfs 锚在 PHY 上, 仅换 dev 指向)。
 case "$WRT_CONFIG" in
-  IPQ95XX-CA)
+  IPQ95XX-CA|IPQ95XX-CA-WIFI-NO)
         python3 - <<'PYCA' || { echo "FATAL: CA 线 DTS 物理口互换未命中(上游结构变了?)"; exit 1; }
 import re, sys
 p = 'target/linux/qualcommbe/dts/ipq9570-sbe1v1k.dts'
