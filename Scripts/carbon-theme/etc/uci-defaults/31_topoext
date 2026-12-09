@@ -1,0 +1,21 @@
+#!/bin/sh
+# 外置交换机拓扑采集首次装配: cron 每分钟轮询 + 配置骨架(已有则不动)
+# 依赖 snmp-utils (carbon.Makefile DEPENDS 保证)
+
+CRON=/etc/crontabs/root
+if ! grep -qs topoext-poll "$CRON" 2>/dev/null; then
+	echo '* * * * * /usr/libexec/topoext-poll.sh' >> "$CRON"
+	/etc/init.d/cron enable
+	/etc/init.d/cron restart 2>/dev/null || true
+fi
+
+# 配置骨架: 仅当不存在时创建, 不覆盖用户配置
+[ -f /etc/config/topo-ext ] || cat > /etc/config/topo-ext <<'CFG'
+config node 'ik3009'
+	option type 'snmp'
+	option ip '192.168.10.2'
+	option community 'bcyyt'
+	option name 'IK3009 交换机'
+CFG
+
+exit 0
