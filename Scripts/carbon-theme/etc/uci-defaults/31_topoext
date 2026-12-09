@@ -1,15 +1,8 @@
 #!/bin/sh
-# 外置交换机拓扑采集首次装配: cron 每分钟轮询 + 配置骨架(已有则不动)
-# 依赖 snmp-utils (carbon.Makefile DEPENDS 保证)
+# 外置交换机拓扑配置骨架(仅当不存在时创建, 不覆盖用户配置)
+# r40 起 cron 常驻采集改为按需刷新: rpcd 在页面打开时自动触发
+# /usr/libexec/topoext-poll.sh (TTL 25s 节流 + flock), 无需定时任务。
 
-CRON=/etc/crontabs/root
-if ! grep -qs topoext-poll "$CRON" 2>/dev/null; then
-	echo '* * * * * /usr/libexec/topoext-poll.sh' >> "$CRON"
-	/etc/init.d/cron enable
-	/etc/init.d/cron restart 2>/dev/null || true
-fi
-
-# 配置骨架: 仅当不存在时创建, 不覆盖用户配置
 [ -f /etc/config/topo-ext ] || cat > /etc/config/topo-ext <<'CFG'
 config node 'ik3009'
 	option type 'snmp'
@@ -17,5 +10,12 @@ config node 'ik3009'
 	option community 'bcyyt'
 	option name 'IK3009 交换机'
 CFG
+
+# 清理 r38/r39 曾装过的 cron 条目(已无职责)
+CRON=/etc/crontabs/root
+if [ -f "$CRON" ] && grep -qs topoext-poll "$CRON" 2>/dev/null; then
+	sed -i '/topoext-poll/d' "$CRON"
+	/etc/init.d/cron restart 2>/dev/null || true
+fi
 
 exit 0

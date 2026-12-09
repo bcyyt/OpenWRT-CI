@@ -14,7 +14,7 @@
 // fails cleanly at load time without touching shared ucode module state on 23.05.
 import * as rtnl from 'rtnl';
 import { cursor } from 'uci';
-import { lsdir, readfile, popen } from 'fs';
+import { lsdir, readfile, popen, stat } from 'fs';
 
 const NET = '/sys/class/net';
 const ARP = '/proc/net/arp';
@@ -371,7 +371,47 @@ function switches() {
 
 const TOPOEXT_DIR = '/tmp/topoext';
 
+/* 按需刷新(r40 起替代 cron 常驻): 页面打开时 theme 每 5s 调 wired,
+ * 这里顺带触发采集器——TTL 节流 + flock 防叠加 + 后台执行不阻塞应答
+ * (先回旧缓存, 下一拍即新)。无人看 = 零流量, 8051 交换机零打扰。 */
+const TOPOEXT_REFRESH_TTL = 25;
+let topoLastSpawn = 0;
+
+function topoext_refresh() {
+        if (time() - topoLastSpawn < TOPOEXT_REFRESH_TTL)
+                return;
+
+        let nodes = 0;
+
+        cursor().foreach('topo-ext', 'node', (n) => {
+                if (n?.ip) nodes++;
+        });
+
+        if (!nodes)
+                return;
+
+        let stale = true;
+
+        for (let f in (lsdir(TOPOEXT_DIR) ?? [])) {
+                if (!match(f, /^[0-9.]+\.json$/))
+                        continue;
+
+                let st = stat(TOPOEXT_DIR + '/' + f);
+
+                if (st && time() - (st.mtime ?? 0) < TOPOEXT_REFRESH_TTL)
+                        stale = false;
+        }
+
+        if (!stale)
+                return;
+
+        topoLastSpawn = time();
+        let p = popen('flock -n /tmp/topoext.lock /usr/libexec/topoext-poll.sh >/dev/null 2>&1 &');
+        p.close();
+}
+
 function extnodes() {
+        topoext_refresh();
         let out = [];
         let zteByIp = {};
 
