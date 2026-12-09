@@ -369,14 +369,146 @@ function switches() {
 	return out;
 }
 
+const TOPOEXT_DIR = '/tmp/topoext';
+
+function extnodes() {
+	let out = [];
+	let zteByIp = {};
+
+	/* ZTE mesh 节点名: uci zte-wifi node.ip+name
+	 * 网关IP→ARP→MAC 预建映射(网关ARP常新), 芯片按MAC直接命中,
+	 * 避免个别客户端 ARP 过期导致节点名丢失 */
+	let zteByMac = {};
+	cursor().foreach('zte-wifi', 'node', (n) => {
+		if (type(n?.ip) != 'string' || type(n?.name) != 'string')
+			return;
+
+		zteByIp[n.ip] = n.name;
+
+		for (let l in split(readfile(ARP, 262144) ?? '', '\n')) {
+			let r = match(l, /^([0-9.]+)\s+0x[0-9a-f]+\s+0x2\s+([0-9a-f:]+)\s/);
+
+			if (r && r[1] == n.ip) {
+				let v = norm_mac(r[2]);
+
+				if (v) zteByMac[v] = n.name;
+				break;
+			}
+		}
+	});
+
+	for (let f in (lsdir(TOPOEXT_DIR) ?? [])) {
+		if (!match(f, /^[0-9.]+\.json$/))
+			continue;
+
+		let raw = readfile(TOPOEXT_DIR + '/' + f, 65536);
+
+		if (type(raw) != 'string')
+			continue;
+
+		let o = null;
+
+		try { o = json(raw); }
+		catch (e) { continue; }
+
+		if (type(o?.ip) != 'string' || type(o?.ports) != 'array')
+			continue;
+
+		/* 缓存超过 15 分钟视为交换机离线(轮询失败不覆盖旧档, 靠TTL兜底) */
+		let ts = 0;
+
+		if (type(o?.ts) == 'int') ts = o.ts;
+
+		if (ts && time() - ts > 900)
+			continue;
+
+		let ports = [];
+
+		for (let p in o.ports) {
+			if (length(ports) >= 16)
+				break;
+
+			if (type(p?.name) != 'string' || !length(p.name) || length(p.name) > 16)
+				continue;
+
+			/* 每口 MAC 清单(固件私有列 31.20): "aa:bb:..,.." → 注释数组, 每口至多 12 */
+			let macs = [];
+
+			if (type(p?.macs) == 'string') {
+				for (let m in split(p.macs, ',')) {
+					if (length(macs) >= 32)
+						break;
+
+					let v = norm_mac(trim(m));
+
+					if (!v || is_multicast(v))
+						continue;
+
+					/* MAC 直接命中 ZTE 网关映射(稳), ARP 查客户端 IP(辅助) */
+					let zte = zteByMac[v] ?? null, ip = null;
+
+					for (let l in split(readfile(ARP, 262144) ?? '', '\n')) {
+						let r = match(l, /^([0-9.]+)\s+0x[0-9a-f]+\s+0x2\s+([0-9a-f:]+)\s/);
+
+						if (r && r[2] == v) {
+							ip = r[1];
+							zte = zte ?? zteByIp[r[1]] ?? null;
+							break;
+						}
+					}
+
+					push(macs, { mac: v, ip, zte });
+				}
+			}
+
+			push(ports, {
+				name: p.name,
+				up: (p.up == 1),
+				mbps: (type(p.mbps) == 'int' && p.mbps >= 0 && p.mbps < 110000) ? p.mbps : 0,
+				macs: length(macs) ? macs : null
+			});
+		}
+
+		if (!length(ports))
+			continue;
+
+		/* 从 /proc/net/arp 解析管理 IP 对应 MAC(纯读, 无网络请求) */
+		let mac = null;
+
+		for (let l in split(readfile(ARP, 262144) ?? '', '\n')) {
+			let m = match(l, /^([0-9.]+)\s+0x[0-9a-f]+\s+0x2\s+([0-9a-f:]+)\s/);
+
+			if (m && m[1] == o.ip) {
+				mac = m[2];
+				break;
+			}
+		}
+
+		push(out, {
+			name: (type(o.name) == 'string' && length(o.name) <= 32) ? o.name : 'switch',
+			label: (type(o.label) == 'string' && length(o.label) <= 32) ? o.label : null,
+			model: (type(o.model) == 'string' && length(o.model) > 0) ? substr(o.model, 0, 48) : null,
+			ip: o.ip,
+			mac: mac,
+			rport: (type(o.rport) == 'string' && length(o.rport) >= 2 && length(o.rport) <= 8) ? o.rport : null,
+			ports
+		});
+	}
+
+	return out;
+}
+
 const methods = {
 	wired: {
 		call: function() {
-			let hosts = wired(), sw = switches();
+			let hosts = wired(), sw = switches(), ext = extnodes();
 			let reply = (hosts == null) ? { hosts: [], crowded: true } : { hosts, crowded: false };
 
 			if (length(sw))
 				reply.switches = sw;
+
+			if (length(ext))
+				reply.ext = ext;
 
 			return reply;
 		}
