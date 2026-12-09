@@ -63,61 +63,30 @@ ARGON_CSS=./package/luci-theme-argon/htdocs/luci-static/argon/css/cascade.css
 ARGON_FIX
 fi
 #===Carbon 主题（QCB-CARBON 线, 2026-11-28）：feed 已下架该主题,以实机验证版
-#(1.2.0-r1, SBE1V1K 全天实机回归过的文件集)静态注入成包——不 clone 不依赖外部源,
-#feed 滚动/上游删包不影响构建确定性; uci-defaults 注册主题并设默认 mediaurlbase;
-#Handles.sh 的 theme-carbon-badges FIX 构建期注入徽章载入行(menu-carbon 加载后)===
+#静态注入成包——不 clone 不依赖外部源, feed 滚动/上游删包不影响构建确定性;
+#uci-defaults 注册主题并设默认 mediaurlbase;
+#2026-12-09: 载体升级 1.2.4-r36 合体树(上游 v1.2.4 基座 + bcyyt 全量注入源码级
+#移植 + 外置交换机拓扑分支/移动端粒子对齐根修/速率配色, SBE1V1K+IK-S3009MT 实机
+#回归)。官方动态拉取退役——锚点补丁不含 bcyyt 拓扑且脆弱, 静态树构建确定性优先。
+#Handles.sh 的 theme-carbon-badges FIX 幂等保留(footer 已含 bcyyt 标记则自动跳过)。===
 if [ "$WRT_THEME" = "carbon" ]; then
 CB_DIR="./package/luci-theme-carbon"
 mkdir -p "$CB_DIR/files"
-# 2026-12-06: 改为构建期从 mrjoechen/luci-theme-carbon 官方 release 动态拉最新版
-# ipk 解包注入（此前静态快照 1.2.0 已过期）。拉取/解包失败自动回退静态版保证构建确定性。
-CB_API="https://api.github.com/repos/mrjoechen/luci-theme-carbon/releases/latest"
-# runner 共享 IP 匿名限流(60/h)易 403, 用 Actions 自带 GITHUB_TOKEN 认证
-CB_AUTH=""; [ -n "$GITHUB_TOKEN" ] && CB_AUTH="Authorization: Bearer $GITHUB_TOKEN"
-CB_API_HTTP=$(curl -s --retry 3 -H "$CB_AUTH" -o /tmp/cb-api.json -w '%{http_code}' "$CB_API")
-if [ "$CB_API_HTTP" != "200" ]; then echo "carbon: WARN release API HTTP $CB_API_HTTP"; fi
-CB_VER=$(grep -oE '"tag_name": *"v[^"]+"' /tmp/cb-api.json | head -1 | sed 's/.*"v\([^"]*\)".*/\1/')
-CB_IPK_URL=$(grep -oE '"browser_download_url": *"[^"]*_all\.ipk"' /tmp/cb-api.json | head -1 | sed 's/.*"\(https[^"]*\)".*/\1/')
-CB_FETCH_OK=0
-if [ -n "$CB_IPK_URL" ] && curl -sfL --retry 2 "$CB_IPK_URL" -o /tmp/carbon-latest.ipk; then
-    rm -rf /tmp/carbon-ipk && mkdir -p /tmp/carbon-ipk
-    # 兼容两种 ipk 容器: 标准 ar 归档 与 gzip/tar 容器(mrjoechen build-ipk.sh 产出)
-    # 兼容两种 ipk 容器: 标准 ar 归档 与 gzip/tar 容器(mrjoechen build-ipk.sh 产出);
-    # gzip 容器成员带 ./ 前缀, 指定成员名会 Not found, 统一全量解出再取 data.tar.gz
-    if (cd /tmp/carbon-ipk && { ar x /tmp/carbon-latest.ipk 2>/dev/null \
-       || tar -xzf /tmp/carbon-latest.ipk; } && [ -f data.tar.gz ] && \
-       tar -xzf data.tar.gz -C "$CB_DIR/files/" 2>/dev/null) && \
-       [ -d "$CB_DIR/files/www/luci-static/carbon" ]; then
-        CB_FETCH_OK=1
-        echo "carbon: 官方最新版 v${CB_VER:-?} ipk 已解包注入"
-    fi
-fi
-if [ "$CB_FETCH_OK" = "1" ]; then
-    echo "carbon: 使用官方动态版 $(cat $CB_DIR/files/usr/share/carbon/version 2>/dev/null || echo $CB_VER)"
-    # bcyyt 四块补丁注入(ZTE 徽章数据+渲染/接口流量 PPPoE 修正), 锚点不匹配则跳过
-    python3 "$GITHUB_WORKSPACE/Scripts/inject/carbon-bcyyt-patch.py" \
-        "$CB_DIR/files/www/luci-static/carbon/carbon.js" \
-        "$CB_DIR/files/www/luci-static/resources/menu-carbon.js" \
-        || echo "carbon: WARN 补丁注入失败(非致命, 官方原版继续)"
-    # bcyyt 升级覆盖守护: watch 脚本 + 首启 uci-defaults(基线备份+cron)
-    if [ "$CB_FETCH_OK" = "1" ]; then
-        install -D -m 755 "$GITHUB_WORKSPACE/Scripts/inject/carbon-bcyyt-watch.sh" \
-            "$CB_DIR/files/usr/lib/carbon-bcyyt-watch.sh"
-        install -D -m 755 "$GITHUB_WORKSPACE/Scripts/inject/99-carbon-bcyyt-watch" \
-            "$CB_DIR/files/etc/uci-defaults/99-carbon-bcyyt-watch"
-        # header.ut 版本参数加 .bcy5 后缀: 升级/重装主题后浏览器缓存破除
-        HUT="$CB_DIR/files/usr/share/ucode/luci/template/themes/carbon/header.ut"
-        [ -f "$HUT" ] && sed -i 's|carbon.js?v={{ carbon_version }}|carbon.js?v={{ carbon_version }}.bcy5|' "$HUT" \
-            && echo "carbon: header.ut 破缓存版本参数已加"
-        echo "carbon: 升级覆盖守护已装配(watch+uci-defaults)"
-    fi
-else
-    echo "carbon: WARN 官方拉取/解包失败, 回退静态快照版 1.2.0"
-    cp -a "$GITHUB_WORKSPACE/Scripts/carbon-theme/." "$CB_DIR/files/"
-fi
+cp -a "$GITHUB_WORKSPACE/Scripts/carbon-theme/." "$CB_DIR/files/"
+# bcyyt 升级覆盖守护: watch 脚本 + 首启 uci-defaults(基线备份+cron)
+install -D -m 755 "$GITHUB_WORKSPACE/Scripts/inject/carbon-bcyyt-watch.sh" \
+    "$CB_DIR/files/usr/lib/carbon-bcyyt-watch.sh"
+install -D -m 755 "$GITHUB_WORKSPACE/Scripts/inject/99-carbon-bcyyt-watch" \
+    "$CB_DIR/files/etc/uci-defaults/99-carbon-bcyyt-watch"
+# header.ut 版本参数加 .bcy5 后缀: 升级/重装主题后浏览器缓存破除
+HUT="$CB_DIR/files/usr/share/ucode/luci/template/themes/carbon/header.ut"
+[ -f "$HUT" ] && sed -i 's|carbon.js?v={{ carbon_version }}|carbon.js?v={{ carbon_version }}.bcy5|' "$HUT" \
+    && echo "carbon: header.ut 破缓存版本参数已加"
+echo "carbon: 静态实机验证版 $(cat $CB_DIR/files/usr/share/carbon/version 2>/dev/null) 已装配(watch+uci-defaults)"
 cp "$GITHUB_WORKSPACE/Scripts/inject/carbon.Makefile" "$CB_DIR/Makefile"
-[ "$CB_FETCH_OK" = "1" ] && [ -n "$CB_VER" ] && \
-    sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=$CB_VER/" "$CB_DIR/Makefile"
+CB_VER=$(cat "$CB_DIR/files/usr/share/carbon/version" 2>/dev/null)
+[ -n "$CB_VER" ] && sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=$CB_VER/" "$CB_DIR/Makefile" \
+    && echo "carbon: PKG_VERSION=$CB_VER"
 WRT_ROOT=$PWD
 (cd "$CB_DIR" && make --no-print-directory -f Makefile TOPDIR="$WRT_ROOT" INCLUDE_DIR="$WRT_ROOT/include" -n >/dev/null 2>/tmp/cb_syntax.err) \
         && echo "carbon Makefile syntax: OK" \
