@@ -4,46 +4,46 @@
 -#}
 
 {%
-        import { readfile, writefile, stat } from 'fs';
-        const is_login = (duser != null);
-        let mc_ver = trim(readfile('/usr/share/carbon/version') ?? 'dev') ?? 'dev';
-        mc_ver = replace(mc_ver, /[^0-9A-Za-z_-]/g, '');
-        /* mc_mv: menu-carbon.js mtime 追加进缓存键（同下 bb_mv 实机教训 2026-11-30：
-         * 只改 menu-carbon.js 不 bump version 时，版本化副本已存在不覆盖，
-         * 浏览器永用旧 JS —— 2026-12-05 PHY 温度显示实机踩坑） */
-        const mc_stat = stat('/www/luci-static/resources/menu-carbon.js');
-        const mc_mv = (mc_stat != null) ? mc_stat.mtime : mc_ver;
-        const mc_name = 'menu-carbon-' + mc_ver + '-' + mc_mv;
-        /* bb_mv: carbon-bcyyt.js 文件 mtime 追加进缓存键(实机教训 2026-11-30:
-         * mc_ver 只随 version 文件变, 改 JS 后 URL 不变 → 浏览器永用旧 JS) */
-        const bb_stat = stat('/www/luci-static/resources/carbon-bcyyt.js');
-        const bb_mv = (bb_stat != null) ? bb_stat.mtime : mc_ver;
-        const mc_path = '/www/luci-static/resources/' + mc_name + '.js';
-        if (stat(mc_path) == null)
-                writefile(mc_path, readfile('/www/luci-static/resources/menu-carbon.js'));
+	import { readfile, writefile, stat } from 'fs';
+	const is_login = (duser != null);
+	let mc_ver = trim(readfile('/usr/share/carbon/version') ?? 'dev') ?? 'dev';
+	mc_ver = replace(mc_ver, /[^0-9A-Za-z_-]/g, '');
+	/* mc_mv: menu-carbon.js mtime 追加进缓存键（2026-11-30 实机教训：只改
+	 * menu-carbon.js 不 bump version 时，版本化副本已存在不覆盖，
+	 * 浏览器永用旧 JS —— 2026-12-05 PHY 温度显示实机踩坑） */
+	const mc_stat = stat('/www/luci-static/resources/menu-carbon.js');
+	const mc_mv = (mc_stat != null) ? mc_stat.mtime : mc_ver;
+	const mc_name = 'menu-carbon-' + mc_ver + '-' + mc_mv;
+	/* bb_mv: carbon-bcyyt.js 文件 mtime 追加进缓存键(实机教训 2026-11-30:
+	 * mc_ver 只随 version 文件变, 改 JS 后 URL 不变 → 浏览器永用旧 JS) */
+	const bb_stat = stat('/www/luci-static/resources/carbon-bcyyt.js');
+	const bb_mv = (bb_stat != null) ? bb_stat.mtime : mc_ver;
+	const mc_path = '/www/luci-static/resources/' + mc_name + '.js';
+	if (stat(mc_path) == null)
+		writefile(mc_path, readfile('/www/luci-static/resources/menu-carbon.js'));
 %}
 
-        {% if (is_login): %}
-                        </div>
-                        <p class="cb-login-foot">
-                                {{ version.distname }} {{ version.distversion }}
-                        </p>
-                </div>
-        {% elif (!blank_page): %}
-                                </div>
-                                <footer class="cb-footer">
-                                        <span>
-                                                Powered by
-                                                <a href="https://github.com/openwrt/luci" target="_blank" rel="noreferrer">{{ version.luciname }} ({{ version.luciversion }})</a>
-                                                ·
-                                                <a href="{{ entityencode(version.disturl ?? '#', true) }}" target="_blank" rel="noreferrer">{{ version.distname }} {{ version.distversion }}</a>
-                                                · Carbon
-                                        </span>
-                                </footer>
-                        </main>
-                </div>
-                <script>L.require('{{ mc_name }}')</script>
-                <script src="/luci-static/resources/carbon-bcyyt.js?v={{ mc_ver }}-{{ bb_mv }}"></script> <!-- bcyyt badges: PPE环/明细 + CPU 3h-24h 曲线 + IPv6 完整显示 -->
-        {% endif %}
-        </body>
+	{% if (is_login): %}
+			</div>
+			<p class="cb-login-foot">
+				{{ version.distname }} {{ version.distversion }}
+			</p>
+		</div>
+	{% elif (!blank_page): %}
+				</div>
+				<footer class="cb-footer">
+					<span>
+						Powered by
+						<a href="https://github.com/openwrt/luci" target="_blank" rel="noreferrer">{{ version.luciname }} ({{ version.luciversion }})</a>
+						·
+						<a href="{{ entityencode(version.disturl ?? '#', true) }}" target="_blank" rel="noreferrer">{{ version.distname }} {{ version.distversion }}</a>
+						· Carbon
+					</span>
+				</footer>
+			</main>
+		</div>
+		<script>L.require('{{ mc_name }}')</script>
+		<script src="/luci-static/resources/carbon-bcyyt.js?v={{ mc_ver }}-{{ bb_mv }}"></script> <!-- bcyyt badges: PPE环/明细 + CPU 3h-24h 曲线 + IPv6 完整显示 + 风扇转速 -->
+	{% endif %}
+	</body>
 </html>

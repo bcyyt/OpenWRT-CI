@@ -18,6 +18,9 @@ const callBoard = rpc.declare({ object: 'system', method: 'board', expect: { '':
 const callInfo = rpc.declare({ object: 'system', method: 'info', expect: { '': {} } });
 const callIfaces = rpc.declare({ object: 'network.interface', method: 'dump', expect: { 'interface': [] } });
 const callDevice = rpc.declare({ object: 'network.device', method: 'status', params: [ 'name' ], expect: { '': {} } });
+const callAllDevices = rpc.declare({ object: 'network.device', method: 'status', expect: { '': {} } });
+const callTopoWired = rpc.declare({ object: 'luci.carbon_topology', method: 'wired', expect: { '': {} }, reject: true, nobatch: true });
+const callTopoRoutes = rpc.declare({ object: 'luci.carbon_topology', method: 'routes', expect: { '': {} }, reject: true, nobatch: true });
 const callNetDevs = rpc.declare({ object: 'luci-rpc', method: 'getNetworkDevices', expect: { '': {} } });
 const callLeases = rpc.declare({ object: 'luci-rpc', method: 'getDHCPLeases', expect: { '': {} } });
 const callLuciWireless = rpc.declare({ object: 'luci-rpc', method: 'getWirelessDevices', reject: true });
@@ -28,24 +31,24 @@ const callUciGet = rpc.declare({ object: 'uci', method: 'get', params: [ 'config
 const callUciSet = rpc.declare({ object: 'uci', method: 'set', params: [ 'config', 'section', 'values' ] });
 const callUciCommit = rpc.declare({ object: 'uci', method: 'commit', params: [ 'config' ] });
 const callSetDashboard = rpc.declare({
-	object: 'luci.carbon_update', method: 'set_dashboard',
-	params: [ 'action', 'hero', 'sections', 'monitor', 'tiles', 'details' ],
-	expect: { '': {} }, reject: true
+        object: 'luci.carbon_update', method: 'set_dashboard',
+        params: [ 'action', 'hero', 'topology', 'sections', 'monitor', 'tiles', 'details' ],
+        expect: { '': {} }, reject: true
 });
 const callSetSimpleMenu = rpc.declare({
-	object: 'luci.carbon_update', method: 'set_simple_menu',
-	params: [ 'action', 'common', 'system' ],
-	expect: { '': {} }, reject: true
+        object: 'luci.carbon_update', method: 'set_simple_menu',
+        params: [ 'action', 'common', 'system' ],
+        expect: { '': {} }, reject: true
 });
 
 const mapRpcError = (err) => {
-	const msg = String(err && (err.message || err.code || err) || '');
-	if (/denied|forbidden|403|-32002|ubus code 6/i.test(msg)) {
-		const denied = new Error('denied');
-		denied.code = 'denied';
-		throw denied;
-	}
-	throw err;
+        const msg = String(err && (err.message || err.code || err) || '');
+        if (/denied|forbidden|403|-32002|ubus code 6/i.test(msg)) {
+                const denied = new Error('denied');
+                denied.code = 'denied';
+                throw denied;
+        }
+        throw err;
 };
 
 /*
@@ -55,193 +58,174 @@ const mapRpcError = (err) => {
  */
 const nativeName = (label, code) => String(label || code).replace(/\s*\(.*\)\s*$/, '') || code;
 const shortName = (code, zhCount) => {
-	if (/^zh/i.test(code))
-		return zhCount > 1 ? (/hant|tw|hk|mo/i.test(code) ? '繁' : '简') : '中';
-	return code.slice(0, 2).toUpperCase();
+        if (/^zh/i.test(code))
+                return zhCount > 1 ? (/hant|tw|hk|mo/i.test(code) ? '繁' : '简') : '中';
+        return code.slice(0, 2).toUpperCase();
 };
 const language = {
-	current: document.documentElement.getAttribute('lang') || 'en',
-	load: () => Promise.all([
-		callUciGet('luci', 'languages').catch(() => ({})),
-		callUciGet('luci', 'main').catch(() => ({}))
-	]).then(([langs, main]) => {
-		const codes = Object.keys(langs || {}).filter((k) => k.charAt(0) !== '.' && k !== 'en' && /^[A-Za-z]{2,3}([_-][A-Za-z0-9]{2,8})?$/.test(k)).sort();
-		const zhCount = codes.filter((k) => /^zh/i.test(k)).length;
-		const options = [{ code: 'en', label: 'English', short: 'EN' }].concat(codes.map((k) => ({
-			code: k, label: nativeName(langs[k], k), short: shortName(k, zhCount)
-		})));
-		const lang = main && main.lang;
-		return { options: options, selected: (lang && (lang === 'auto' || options.some((o) => o.code === lang))) ? lang : 'auto' };
-	}),
-	set: (code) => language.load().then((info) => {
-		if (code !== 'auto' && !info.options.some((o) => o.code === code))
-			throw new Error('Language not installed: ' + code);
+        current: document.documentElement.getAttribute('lang') || 'en',
+        load: () => Promise.all([
+                callUciGet('luci', 'languages').catch(() => ({})),
+                callUciGet('luci', 'main').catch(() => ({}))
+        ]).then(([langs, main]) => {
+                const codes = Object.keys(langs || {}).filter((k) => k.charAt(0) !== '.' && k !== 'en' && /^[A-Za-z]{2,3}([_-][A-Za-z0-9]{2,8})?$/.test(k)).sort();
+                const zhCount = codes.filter((k) => /^zh/i.test(k)).length;
+                const options = [{ code: 'en', label: 'English', short: 'EN' }].concat(codes.map((k) => ({
+                        code: k, label: nativeName(langs[k], k), short: shortName(k, zhCount)
+                })));
+                const lang = main && main.lang;
+                return { options: options, selected: (lang && (lang === 'auto' || options.some((o) => o.code === lang))) ? lang : 'auto' };
+        }),
+        set: (code) => language.load().then((info) => {
+                if (code !== 'auto' && !info.options.some((o) => o.code === code))
+                        throw new Error('Language not installed: ' + code);
 
-		return callUciSet('luci', 'main', { lang: code });
-	}).then((rc) => {
-		if (typeof rc === 'number' && rc !== 0)
-			throw new Error('uci set failed: ' + rc);
+                return callUciSet('luci', 'main', { lang: code });
+        }).then((rc) => {
+                if (typeof rc === 'number' && rc !== 0)
+                        throw new Error('uci set failed: ' + rc);
 
-		return callUciCommit('luci');
-	}).then((rc) => {
-		if (typeof rc === 'number' && rc !== 0)
-			throw new Error('uci commit failed: ' + rc);
-	})
+                return callUciCommit('luci');
+        }).then((rc) => {
+                if (typeof rc === 'number' && rc !== 0)
+                        throw new Error('uci commit failed: ' + rc);
+        })
 };
 
 /* system.info mixes sysinfo() and /proc/meminfo, which can describe different
  * memory limits under LXC/lxcfs. Keep all memory fields in the proc view. */
 function readMemoryInfo(text) {
-	if (typeof text !== 'string') return null;
-	const values = {};
-	text.split('\n').forEach((line) => {
-		const match = line.match(/^(MemTotal|MemFree|MemAvailable|Buffers|Cached|Shmem|SwapTotal|SwapFree):\s+(\d+)\s+kB\s*$/);
-		if (!match) return;
-		const bytes = Number(match[2]) * 1024;
-		if (Number.isSafeInteger(bytes)) values[match[1]] = bytes;
-	});
-	if (!(values.MemTotal > 0) || values.MemFree == null) return null;
-	const memory = {
-		total: values.MemTotal,
-		free: values.MemFree,
-		buffered: values.Buffers || 0,
-		cached: values.Cached || 0,
-		shared: values.Shmem || 0
-	};
-	/* Leave available absent on older kernels so the dashboard uses
-	 * free + buffered + cached, rather than treating cache as used. */
-	if (values.MemAvailable != null) memory.available = values.MemAvailable;
-	const result = { memory: memory };
-	if (values.SwapTotal != null && values.SwapFree != null)
-		result.swap = { total: values.SwapTotal, free: values.SwapFree };
-	return result;
+        if (typeof text !== 'string') return null;
+        const values = {};
+        text.split('\n').forEach((line) => {
+                const match = line.match(/^(MemTotal|MemFree|MemAvailable|Buffers|Cached|Shmem|SwapTotal|SwapFree):\s+(\d+)\s+kB\s*$/);
+                if (!match) return;
+                const bytes = Number(match[2]) * 1024;
+                if (Number.isSafeInteger(bytes)) values[match[1]] = bytes;
+        });
+        if (!(values.MemTotal > 0) || values.MemFree == null) return null;
+        const memory = {
+                total: values.MemTotal,
+                free: values.MemFree,
+                buffered: values.Buffers || 0,
+                cached: values.Cached || 0,
+                shared: values.Shmem || 0
+        };
+        /* Leave available absent on older kernels so the dashboard uses
+         * free + buffered + cached, rather than treating cache as used. */
+        if (values.MemAvailable != null) memory.available = values.MemAvailable;
+        const result = { memory: memory };
+        if (values.SwapTotal != null && values.SwapFree != null)
+                result.swap = { total: values.SwapTotal, free: values.SwapFree };
+        return result;
 }
 
 function parseWireless(r) {
-	if (r === 0) return {};
-	if (r && typeof r === 'object' && !Array.isArray(r)) return r;
-	return Promise.reject(new Error('Invalid wireless response'));
+        if (r === 0) return {};
+        if (r && typeof r === 'object' && !Array.isArray(r)) return r;
+        return Promise.reject(new Error('Invalid wireless response'));
 }
 
 const provider = {
-	board: () => callBoard().then((r) => (r && r.hostname) ? r : null),
-	info: () => Promise.all([
-		callInfo(),
-		fs.read('/proc/meminfo').catch(() => null)
-	]).then(([r, text]) => {
-		if (!r || !(r.memory || r.uptime != null)) return null;
-		const meminfo = readMemoryInfo(text);
-		return meminfo ? Object.assign({}, r, meminfo) : r;
-	}),
-	cpuStat: () => fs.read('/proc/stat'),
-	/* /proc/net/dev 全量一次读回(所有设备同时间戳), 接口速率行用 —
-	 * 保证 br-lan/wan 等所有接口同一时刻差分, 刷新完全同步 */
-	netDevAll: () => fs.read('/proc/net/dev').then((t) => (t && t.indexOf('bytes') >= 0) ? t : null),
-	interfaces: () => callIfaces().then((r) => (Array.isArray(r) && r.length) ? r : null),
-	devStats: (dev, alt) => fs.read('/proc/net/dev').then((text) => {
-		/* 2026-11-28 实机二修: 测速洪峰下 ubus RPC 阻塞数秒 → De() 差分窗口
-		 * (>15s 即丢点)大量丢样, 曲线断续脉冲。/proc/net/dev 直读毫秒级返回,
-		 * 数据与 ubus statistics 同源(内核 dev->stats)。失败再回退 ubus 路径 */
-		if (text) {
-			const lines = text.split('\n');
-			for (let i = 0; i < lines.length; i++) {
-				const mch = lines[i].match(/^\s*([^:]+):\s*((?:\d+\s+){15}\d+)\s*$/);
-				if (mch && (mch[1] === dev || (alt && mch[1] === alt))) {
-					const f = mch[2].split(/\s+/);
-					return { rx_bytes: +f[0], tx_bytes: +f[8] };
-				}
-			}
-		}
-		return Promise.reject('nodirect');
-	}).catch(() => callDevice(dev).then((r) => {
-		if (r && r.statistics && r.statistics.rx_bytes != null)
-			return r.statistics;
+        board: () => callBoard().then((r) => (r && r.hostname) ? r : null),
+        info: () => Promise.all([
+                callInfo(),
+                fs.read('/proc/meminfo').catch(() => null)
+        ]).then(([r, text]) => {
+                if (!r || !(r.memory || r.uptime != null)) return null;
+                const meminfo = readMemoryInfo(text);
+                return meminfo ? Object.assign({}, r, meminfo) : r;
+        }),
+        cpuStat: () => fs.read('/proc/stat'),
+        interfaces: () => callIfaces().then((r) => (Array.isArray(r) && r.length) ? r : null),
+        devStats: (dev, alt) => fs.read('/proc/net/dev').then((text) => {
+                /* 2026-11-28 实机二修: 测速洪峰下 ubus RPC 阻塞数秒 → De() 差分窗口
+                 * (>15s 即丢点)大量丢样, 曲线断续脉冲。/proc/net/dev 直读毫秒级返回,
+                 * 数据与 ubus statistics 同源(内核 dev->stats)。失败再回退 ubus 路径。
+                 * 物理口/虚口(alt)先匹配先用: PPE hw offload 绕过 pppoe-wan 软件计数器
+                 * (差分实测: 物理口 ~1MB/s vs 虚口 ~5KB/s, 仅 1%), 优先物理口计数。 */
+                if (text) {
+                        const lines = text.split('\n');
+                        for (let i = 0; i < lines.length; i++) {
+                                const mch = lines[i].match(/^\s*([^:]+):\s*((?:\d+\s+){15}\d+)\s*$/);
+                                if (mch && (mch[1] === dev || (alt && mch[1] === alt))) {
+                                        const f = mch[2].split(/\s+/);
+                                        return { rx_bytes: +f[0], tx_bytes: +f[8] };
+                                }
+                        }
+                }
+                return Promise.reject('nodirect');
+        }).catch(() => callDevice(dev).then((r) => {
+                if (r && r.statistics && r.statistics.rx_bytes != null)
+                        return r.statistics;
 
-		return callNetDevs().then((all) => {
-			const d = (all && (all[dev] || (alt && all[alt]))) || null;
-			return (d && d.stats) ? d.stats : null;
-		});
-	})),
-	netDevices: () => callNetDevs().then((r) => (r && typeof r === 'object' && Object.keys(r).length) ? r : null),
-	/* 接口物理层+计数器(2026-11-28 网络接口卡增速率行): l3_device 的 speed/carrier/
-	 * statistics 一次取回; speed 形如 "2500F"(2500Mbps Full duplex), 前端格式化;
-	 * statistics 与 devStats 同源, 供接口卡独立差分(同 Live Traffic 算法) */
-	ifaceStatus: (dev, alt) => callDevice(dev).then((r) => {
-		/* l3 有效且有物理速率(如 br-lan/ethX)直接用; PPPoE 等 l3 虚接口
-		 * (pppoe-wan)无 speed 字段 → 回退 alt(底层物理口 wan)取速率。
-		 * 2026-11-28 实机二修: PPE hw offload 同样绕过 pppoe-wan 软件计数器
-		 * (差分实测: 物理口 ~1MB/s vs 虚口 ~5KB/s, 仅 1%), PPP 虚接口的
-		 * statistics 一并改取物理口(alt), speed 同源 — 与 Live Traffic
-		 * trafficSources 的物理口优先口径一致 */
-		if (r && r.up != null && r.speed)
-			return { speed: r.speed, carrier: !!r.carrier,
-			         stats: (r.statistics && r.statistics.rx_bytes != null) ? r.statistics : null };
-		return (alt ? callDevice(alt) : Promise.resolve(null)).then((r2) => {
-			let speed = (r2 && r2.speed) || null;
-			const stats = (r2 && r2.statistics && r2.statistics.rx_bytes != null) ? r2.statistics
-				: (r && r.statistics && r.statistics.rx_bytes != null) ? r.statistics : null;
-			if (!stats && !speed) return null;
-			return { speed: speed, carrier: !!(r2 ? r2.carrier : r ? r.carrier : false), stats: stats };
-		});
-	}).catch(() => null),
-	leases: () => callLeases().then((r) => (r && Array.isArray(r.dhcp_leases)) ? r : null),
-	wireless: () => callLuciWireless().then(parseWireless).catch(() => callWireless().then(parseWireless)),
-	hostHints: () => callHostHints(),
-	/* associated Wi‑Fi stations of the given AP interfaces */
-	stations: (ifnames) => Promise.all((ifnames || []).map((dev) => callAssoc(dev)
-		.then((list) => Array.isArray(list) ? list.map((st) => Object.assign({ ifname: dev }, st)) : null)
-		.catch(() => null))).then((lists) => {
-		/* every call refused (e.g. a session from before an upgrade): unknown, not "none" */
-		if (lists.length && lists.every((l) => l === null)) return null;
-		return [].concat.apply([], lists.filter(Boolean));
-	}),
-	neighbors: () => fs.read('/proc/net/arp'),
-	/* ZTE mesh Wi-Fi clients via the zte-wifi daemon (the same zte-mesh
-	   plugin as the Argon line): it logs into every ZTE mesh node with the
-	   ZXSLC web protocol, polls each radio's clients and publishes them
-	   through /cgi-bin/zteinfo. The daemon also feeds the mesh topology,
-	   auto-discovers nodes and rate-limits itself on login failures. */
-	zte: () => fetch('/cgi-bin/zteinfo', { cache: 'no-store' })
-		.then((r) => (r && r.ok) ? r.json() : null)
-		.then((d) => {
-			if (!d || d.disabled)
-				return null;
-			const txt = (v) => v >= 1e6 ? (v / 1e6).toFixed(1) + 'Mbps'
-				: v >= 1e3 ? (v < 1e4 ? (v / 1e3).toFixed(1) : Math.round(v / 1e3)) + 'Kbps'
-				: '0Kbps';
-			const bands = { '5G': '5 GHz', '2.4G': '2.4 GHz' };
-			const rows = [];
-			Object.keys(d.c || {}).forEach((ip) => {
-				const c = d.c[ip] || {};
-				const mac = String(c.mac || '').toLowerCase();
-				if (!mac)
-					return;
-				rows.push({
-					mac: mac,
-					ip: ip,
-					name: c.m || '',
-					band: bands[c.b] || c.b || 'Wi-Fi',
-					up: c.ur || 0,
-					upTxt: txt(c.ur || 0),
-					down: c.dr || 0,
-					downTxt: txt(c.dr || 0),
-					dur: c.on || 0,
-					rssi: c.rs || 0,
-					brand: c.bd || '',
-					via: c.pd || '',
-					node: c.n || 'ZTE mesh'
-				});
-			});
-			return rows.length ? rows : null;
-		}).catch(() => null),
-	deviceTraffic: () => traffic.read(document.querySelector('.cb-app')?.dataset.trafficSource === 'nftables' ? 'nftables' : 'nlbwmon'),
-	conntrack: () => Promise.all([
-		fs.read('/proc/sys/net/netfilter/nf_conntrack_count'),
-		fs.read('/proc/sys/net/netfilter/nf_conntrack_max').catch(() => null)
-	]),
-	temperatures: () => (sensors || (sensors = findSensors())).then((list) => Promise.all(list.map((s) =>
-		fs.read(s.path).then((v) => ({ name: s.name, value: parseInt(v, 10) })).catch(() => null)
-	))).then((r) => r.filter((x) => x && x.value > -40000 && x.value < 200000))
+                return callNetDevs().then((all) => {
+                        const d = (all && (all[dev] || (alt && all[alt]))) || null;
+                        return (d && d.stats) ? d.stats : null;
+                });
+        })),
+        allDevices: () => callAllDevices().then((r) => (r && typeof r === 'object' && !Array.isArray(r) && Object.keys(r).length) ? r : null),
+        topologyWired: () => callTopoWired(),
+        topologyRoutes: () => callTopoRoutes(),
+        netDevices: () => callNetDevs().then((r) => (r && typeof r === 'object' && Object.keys(r).length) ? r : null),
+        leases: () => callLeases().then((r) => (r && Array.isArray(r.dhcp_leases)) ? r : null),
+        wireless: () => callLuciWireless().then(parseWireless).catch(() => callWireless().then(parseWireless)),
+        hostHints: () => callHostHints(),
+        /* associated Wi‑Fi stations of the given AP interfaces */
+        stations: (ifnames) => Promise.all((ifnames || []).map((dev) => callAssoc(dev)
+                .then((list) => Array.isArray(list) ? list.map((st) => Object.assign({ ifname: dev }, st)) : null)
+                .catch(() => null))).then((lists) => {
+                /* every call refused (e.g. a session from before an upgrade): unknown, not "none" */
+                if (lists.length && lists.every((l) => l === null)) return null;
+                return [].concat.apply([], lists.filter(Boolean));
+        }),
+        neighbors: () => fs.read('/proc/net/arp'),
+        /* ZTE mesh Wi-Fi clients via the zte-wifi daemon (the same zte-mesh
+           plugin as the Argon line): it logs into every ZTE mesh node with the
+           ZXSLC web protocol, polls each radio's clients and publishes them
+           through /cgi-bin/zteinfo. The daemon also feeds the mesh topology,
+           auto-discovers nodes and rate-limits itself on login failures. */
+        zte: () => fetch('/cgi-bin/zteinfo', { cache: 'no-store' })
+                .then((r) => (r && r.ok) ? r.json() : null)
+                .then((d) => {
+                        if (!d || d.disabled)
+                                return null;
+                        const txt = (v) => v >= 1e6 ? (v / 1e6).toFixed(1) + 'Mbps'
+                                : v >= 1e3 ? (v < 1e4 ? (v / 1e3).toFixed(1) : Math.round(v / 1e3)) + 'Kbps'
+                                : '0Kbps';
+                        const bands = { '5G': '5 GHz', '2.4G': '2.4 GHz' };
+                        const rows = [];
+                        Object.keys(d.c || {}).forEach((ip) => {
+                                const c = d.c[ip] || {};
+                                const mac = String(c.mac || '').toLowerCase();
+                                if (!mac)
+                                        return;
+                                rows.push({
+                                        mac: mac,
+                                        ip: ip,
+                                        name: c.m || '',
+                                        band: bands[c.b] || c.b || 'Wi-Fi',
+                                        up: c.ur || 0,
+                                        upTxt: txt(c.ur || 0),
+                                        down: c.dr || 0,
+                                        downTxt: txt(c.dr || 0),
+                                        dur: c.on || 0,
+                                        rssi: c.rs || 0,
+                                        brand: c.bd || '',
+                                        via: c.pd || '',
+                                        node: c.n || 'ZTE mesh'
+                                });
+                        });
+                        return rows.length ? rows : null;
+                }).catch(() => null),
+        deviceTraffic: () => traffic.read(),
+        conntrack: () => Promise.all([
+                fs.read('/proc/sys/net/netfilter/nf_conntrack_count'),
+                fs.read('/proc/sys/net/netfilter/nf_conntrack_max').catch(() => null)
+        ]),
+        temperatures: () => (sensors || (sensors = findSensors())).then((list) => Promise.all(list.map((s) =>
+                fs.read(s.path).then((v) => ({ name: s.name, value: parseInt(v, 10) })).catch(() => null)
+        ))).then((r) => r.filter((x) => x && x.value > -40000 && x.value < 200000))
 };
 
 /*
@@ -256,243 +240,257 @@ const provider = {
  */
 let sensors = null;
 const listEntries = (dir, pattern) => L.resolveDefault(fs.list(dir), []).then((entries) =>
-	(entries || []).filter((e) => e && pattern.test(e.name)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })));
+        (entries || []).filter((e) => e && pattern.test(e.name)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })));
 const listNames = (dir, pattern) => listEntries(dir, pattern).then((entries) => entries.map((e) => e.name));
 const readName = (path, fallback) => L.resolveDefault(fs.read(path), '').then((v) => String(v || '').trim() || fallback);
 const sensorKey = (name) => {
-	const raw = String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-	return raw.replace(/thermal$/, '') || raw;
+        const raw = String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        return raw.replace(/thermal$/, '') || raw;
 };
 const isThermalBridge = (target) => /(?:^|\/)virtual\/thermal(?:\/|$)/.test(String(target || ''));
 const isCpuThermalZone = (name) => /^(cpu|soc|aml|cluster|big|little|core|pkg|sys|die|tsens|thermalzone)/.test(sensorKey(name));
 const isFirmwareSensor = (name) => /^sc[pm]isensors$/.test(sensorKey(name));
 function findSensors() {
-	const thermal = listNames('/sys/class/thermal', /^thermal_zone\d+$/).then((zones) => Promise.all(zones.slice(0, 24).map((z) =>
-		readName('/sys/class/thermal/' + z + '/type', z).then((name) => ({ name: /mdio/i.test(name) ? '10G PHY' : name, path: '/sys/class/thermal/' + z + '/temp' })))));
-	const hwmon = listEntries('/sys/class/hwmon', /^hwmon\d+$/).then((devs) => Promise.all(devs.slice(0, 24).map((d) =>
-		listNames('/sys/class/hwmon/' + d.name, /^temp\d+_input$/).then((inputs) => inputs.length ? readName('/sys/class/hwmon/' + d.name + '/name', d.name)
-			.then((name) => ({ name: /mdio/i.test(name) ? '10G PHY' : name, path: '/sys/class/hwmon/' + d.name + '/' + inputs[0], target: d.target || '' })) : null))));
-	return Promise.all([thermal, hwmon]).then((r) => {
-		const zones = r[0].filter(Boolean);
-		const mons = r[1].filter(Boolean);
-		const hasCoretemp = mons.some((s) => sensorKey(s.name) === 'coretemp');
-		const keptZones = hasCoretemp ? zones.filter((s) => sensorKey(s.name) !== 'x86pkgtemp') : zones;
-		const hasCpuZone = keptZones.some((s) => isCpuThermalZone(s.name));
-		const keptMons = mons.filter((s) => {
-			if (zones.length && isThermalBridge(s.target)) return false;
-			if (hasCoretemp && sensorKey(s.name) === 'x86pkgtemp') return false;
-			if (hasCpuZone && isFirmwareSensor(s.name)) return false;
-			return true;
-		});
-		const seen = {}, list = [];
-		keptZones.concat(keptMons).forEach((s) => {
-			const key = sensorKey(s.name);
-			if (!seen[key]) { seen[key] = true; list.push({ name: s.name, path: s.path }); }
-		});
-		return list.length ? list : [{ name: '', path: '/sys/class/thermal/thermal_zone0/temp' }];
-	});
+        const thermal = listNames('/sys/class/thermal', /^thermal_zone\d+$/).then((zones) => Promise.all(zones.slice(0, 24).map((z) =>
+                readName('/sys/class/thermal/' + z + '/type', z).then((name) => ({ name: /mdio/i.test(name) ? '10G PHY' : name, path: '/sys/class/thermal/' + z + '/temp' })))));
+        const hwmon = listEntries('/sys/class/hwmon', /^hwmon\d+$/).then((devs) => Promise.all(devs.slice(0, 24).map((d) =>
+                listNames('/sys/class/hwmon/' + d.name, /^temp\d+_input$/).then((inputs) => inputs.length ? readName('/sys/class/hwmon/' + d.name + '/name', d.name)
+                        .then((name) => ({ name: /mdio/i.test(name) ? '10G PHY' : name, path: '/sys/class/hwmon/' + d.name + '/' + inputs[0], target: d.target || '' })) : null))));
+        return Promise.all([thermal, hwmon]).then((r) => {
+                const zones = r[0].filter(Boolean);
+                const mons = r[1].filter(Boolean);
+                const hasCoretemp = mons.some((s) => sensorKey(s.name) === 'coretemp');
+                const keptZones = hasCoretemp ? zones.filter((s) => sensorKey(s.name) !== 'x86pkgtemp') : zones;
+                const hasCpuZone = keptZones.some((s) => isCpuThermalZone(s.name));
+                const keptMons = mons.filter((s) => {
+                        if (zones.length && isThermalBridge(s.target)) return false;
+                        if (hasCoretemp && sensorKey(s.name) === 'x86pkgtemp') return false;
+                        if (hasCpuZone && isFirmwareSensor(s.name)) return false;
+                        return true;
+                });
+                const seen = {}, list = [];
+                keptZones.concat(keptMons).forEach((s) => {
+                        const key = sensorKey(s.name);
+                        if (!seen[key]) { seen[key] = true; list.push({ name: s.name, path: s.path }); }
+                });
+                return list.length ? list : [{ name: '', path: '/sys/class/thermal/thermal_zone0/temp' }];
+        });
 }
 
 return baseclass.extend({
-	language: language,
+        language: language,
 
-	__init__() {
-		const version = window.Carbon && window.Carbon.version;
-		if (version && session.getLocalData('carbon-menu-version') !== version) {
-			ui.menu.flushCache();
-			// LuCI's flushCache clears session data only. Its instance may already
-			// hold the old tree when the theme menu is instantiated.
-			ui.menu.menu = null;
-		}
-		return ui.menu.load().then((tree) => {
-			this.render(tree);
-			if (version) session.setLocalData('carbon-menu-version', version);
-		});
-	},
+        __init__() {
+                const version = window.Carbon && window.Carbon.version ? window.Carbon.version + ':overview-home' : null;
+                if (version && session.getLocalData('carbon-menu-version') !== version) {
+                        ui.menu.flushCache();
+                        // LuCI's flushCache clears session data only. Its instance may already
+                        // hold the old tree when the theme menu is instantiated.
+                        ui.menu.menu = null;
+                }
+                return ui.menu.load().then((tree) => {
+                        this.render(tree);
+                        if (version) session.setLocalData('carbon-menu-version', version);
+                });
+        },
 
-	render(tree) {
-		const C = window.Carbon;
-		const roots = ui.menu.getChildren(tree);
-		const reqRoot = L.env.requestpath.length ? L.env.requestpath[0] : null;
-		const root = roots.filter((c) => c.name === reqRoot)[0] || roots[0];
+        render(tree) {
+                const C = window.Carbon;
+                const roots = ui.menu.getChildren(tree);
+                const reqRoot = L.env.requestpath.length ? L.env.requestpath[0] : null;
+                const root = roots.filter((c) => c.name === reqRoot)[0] || roots[0];
 
-		if (!C || !root)
-			return;
+                if (!C || !root)
+                        return;
 
-		const categories = ui.menu.getChildren(root).map((cat) => ({
-			name: cat.name,
-			title: _(cat.title),
-			path: root.name + '/' + cat.name,
-			url: L.url(root.name, cat.name),
-			children: ui.menu.getChildren(cat).map((ch) => ({
-				name: ch.name,
-				title: C.t(_(ch.title)),
-				path: root.name + '/' + cat.name + '/' + ch.name,
-				url: L.url(root.name, cat.name, ch.name)
-			}))
-		}));
+                const categories = ui.menu.getChildren(root).map((cat) => ({
+                        name: cat.name,
+                        title: _(cat.title),
+                        path: root.name + '/' + cat.name,
+                        url: L.url(root.name, cat.name),
+                        children: ui.menu.getChildren(cat).map((ch) => ({
+                                name: ch.name,
+                                title: C.t(_(ch.title)),
+                                path: root.name + '/' + cat.name + '/' + ch.name,
+                                url: L.url(root.name, cat.name, ch.name)
+                        }))
+                }));
 
-		const known = {};
-		categories.forEach((c) => {
-			known[c.path] = c;
-			c.children.forEach((ch) => { known[ch.path] = ch; });
-		});
+                const known = {};
+                categories.forEach((c) => {
+                        known[c.path] = c;
+                        c.children.forEach((ch) => { known[ch.path] = ch; });
+                });
 
-		const app = document.querySelector('.cb-app');
+                const app = document.querySelector('.cb-app');
+                /* Logo always opens Carbon's overview. Only an explicit preference
+                 * changes bare entry URLs; direct firmware/plugin links stay usable. */
+                const home = known[root.name + '/status/overview'];
+                if (home) {
+                        const brand = document.querySelector('.cb-brand');
+                        if (brand) brand.href = home.url;
+                        const path = (C.initialPath || window.location?.pathname || '').replace(/\/+$/, '');
+                        const entry = L.url().replace(/\/+$/, '');
+                        const admin = L.url(root.name).replace(/\/+$/, '');
+                        if (app?.dataset.defaultHome === '1' && (path === entry || path === admin) && L.env.dispatchpath.join('/') !== home.path) {
+                                window.location.replace(home.url);
+                                return;
+                        }
+                }
 
-		C.initShell({
-			logoutUrl: known[root.name + '/logout'] ? L.url(root.name, 'logout') : null,
-			language: this.language
-		});
+                C.initShell({
+                        logoutUrl: known[root.name + '/logout'] ? L.url(root.name, 'logout') : null,
+                        language: this.language
+                });
 
-		C.renderNav({
-			root: root.name,
-			categories: categories,
-			activePath: L.env.dispatchpath,
-			url: (p) => L.url(p),
-			simpleMenuAttr: (app && app.dataset && app.dataset.simpleMenu) || '',
-			saveSimpleMenu: (cfg) => {
-				const s = C.simpleMenu.serialize(cfg);
-				return callSetSimpleMenu('set', s.common, s.system).then((res) => {
-					if (res && res.error) {
-						const err = new Error(res.error);
-						err.code = res.error;
-						throw err;
-					}
-					if (app && app.dataset)
-						app.dataset.simpleMenu = C.simpleMenu.encodeAttr(cfg);
-					return res;
-				}, mapRpcError);
-			},
-			resetSimpleMenu: () => callSetSimpleMenu('reset', '', '').then((res) => {
-				if (res && res.error) {
-					const err = new Error(res.error);
-					err.code = res.error;
-					throw err;
-				}
-				if (app && app.dataset)
-					delete app.dataset.simpleMenu;
-				return res;
-			}, mapRpcError)
-		});
+                C.renderNav({
+                        root: root.name,
+                        categories: categories,
+                        activePath: L.env.dispatchpath,
+                        url: (p) => L.url(p),
+                        simpleMenuAttr: (app && app.dataset && app.dataset.simpleMenu) || '',
+                        saveSimpleMenu: (cfg) => {
+                                const s = C.simpleMenu.serialize(cfg);
+                                return callSetSimpleMenu('set', s.common, s.system).then((res) => {
+                                        if (res && res.error) {
+                                                const err = new Error(res.error);
+                                                err.code = res.error;
+                                                throw err;
+                                        }
+                                        if (app && app.dataset)
+                                                app.dataset.simpleMenu = C.simpleMenu.encodeAttr(cfg);
+                                        return res;
+                                }, mapRpcError);
+                        },
+                        resetSimpleMenu: () => callSetSimpleMenu('reset', '', '').then((res) => {
+                                if (res && res.error) {
+                                        const err = new Error(res.error);
+                                        err.code = res.error;
+                                        throw err;
+                                }
+                                if (app && app.dataset)
+                                        delete app.dataset.simpleMenu;
+                                return res;
+                        }, mapRpcError)
+                });
 
-		/* toolbar title: Category › Page */
-		const dp = L.env.dispatchpath;
-		const cat = known[dp.slice(0, 2).join('/')];
-		const page = known[dp.slice(0, 3).join('/')];
-		C.setTitle([cat && cat.title, page && page.title]);
+                /* toolbar title: Category › Page */
+                const dp = L.env.dispatchpath;
+                const cat = known[dp.slice(0, 2).join('/')];
+                const page = dp.length >= 3 ? known[dp.slice(0, 3).join('/')] : null;
+                C.setTitle([cat && cat.title, page && page.title]);
 
-		/* third level and below → segmented tab bar */
-		if (dp.length >= 3) {
-			let node = tree, url = '';
-			for (let i = 0; i < 3 && node; i++) {
-				node = node.children[dp[i]];
-				url = url + (url ? '/' : '') + dp[i];
-			}
-			if (node)
-				this.renderTabMenu(node, url);
-		}
+                /* third level and below → segmented tab bar */
+                if (dp.length >= 3) {
+                        let node = tree, url = '';
+                        for (let i = 0; i < 3 && node; i++) {
+                                node = node.children[dp[i]];
+                                url = url + (url ? '/' : '') + dp[i];
+                        }
+                        if (node)
+                                this.renderTabMenu(node, url);
+                }
 
-		if (dp.join('/') === root.name + '/status/overview')
-			this.mountDashboard(root.name, known);
-	},
+                if (dp.join('/') === root.name + '/status/overview')
+                        this.mountDashboard(root.name, known);
+        },
 
-	renderTabMenu(tree, url, level) {
-		const container = document.querySelector('#tabmenu');
-		const ul = E('ul', { 'class': 'tabs' });
-		const children = ui.menu.getChildren(tree);
-		let activeNode = null;
+        renderTabMenu(tree, url, level) {
+                const container = document.querySelector('#tabmenu');
+                const ul = E('ul', { 'class': 'tabs' });
+                const children = ui.menu.getChildren(tree);
+                let activeNode = null;
 
-		children.forEach((child) => {
-			const isActive = (L.env.dispatchpath[3 + (level || 0)] == child.name);
-			const className = 'tabmenu-item-%s %s'.format(child.name, isActive ? 'active' : '');
+                children.forEach((child) => {
+                        const isActive = (L.env.dispatchpath[3 + (level || 0)] == child.name);
+                        const className = 'tabmenu-item-%s %s'.format(child.name, isActive ? 'active' : '');
 
-			ul.appendChild(E('li', { 'class': className }, [
-				E('a', { 'href': L.url(url, child.name), 'aria-current': isActive ? 'page' : null }, [ _(child.title) ])
-			]));
+                        ul.appendChild(E('li', { 'class': className }, [
+                                E('a', { 'href': L.url(url, child.name), 'aria-current': isActive ? 'page' : null }, [ _(child.title) ])
+                        ]));
 
-			if (isActive)
-				activeNode = child;
-		});
+                        if (isActive)
+                                activeNode = child;
+                });
 
-		if (ul.children.length == 0 || !container)
-			return E([]);
+                if (ul.children.length == 0 || !container)
+                        return E([]);
 
-		container.appendChild(ul);
-		container.style.display = '';
+                container.appendChild(ul);
+                container.style.display = '';
 
-		if (activeNode)
-			this.renderTabMenu(activeNode, url + '/' + activeNode.name, (level || 0) + 1);
+                if (activeNode)
+                        this.renderTabMenu(activeNode, url + '/' + activeNode.name, (level || 0) + 1);
 
-		return ul;
-	},
+                return ul;
+        },
 
-	mountDashboard(rootName, known) {
-		const C = window.Carbon;
-		const main = document.getElementById('maincontent');
-		const view = document.getElementById('view');
+        mountDashboard(rootName, known) {
+                const C = window.Carbon;
+                const main = document.getElementById('maincontent');
+                const view = document.getElementById('view');
 
-		if (!main)
-			return;
+                if (!main)
+                        return;
 
-		const link = (p) => known[rootName + '/' + p] ? L.url(rootName, p) : null;
-		const app = document.querySelector('.cb-app');
-		const host = E('div', { 'id': 'cb-dashboard' });
+                const link = (p) => known[rootName + '/' + p] ? L.url(rootName, p) : null;
+                const app = document.querySelector('.cb-app');
+                const host = E('div', { 'id': 'cb-dashboard' });
 
-		main.insertBefore(host, (view && view.parentNode === main) ? view : null);
+                main.insertBefore(host, (view && view.parentNode === main) ? view : null);
 
-		C.Dashboard.mount(host, provider, {
-			urls: {
-				network: link('network/network'),
-				wireless: link('network/wireless'),
-				devices: link('network/dhcp')
-			},
-			dashboardAttr: (app && app.dataset && app.dataset.dashboard) || '',
-			saveLayout: (layout) => {
-				const s = C.dashboardLayout.serialize(layout);
-				return callSetDashboard('set', s.hero, s.sections, s.monitor, s.tiles, s.details).then((res) => {
-					if (res && res.error) {
-						const err = new Error(res.error);
-						err.code = res.error;
-						throw err;
-					}
-					if (app && app.dataset)
-						app.dataset.dashboard = C.dashboardLayout.encodeAttr(layout);
-					return res;
-				}, mapRpcError);
-			},
-			resetLayout: () => callSetDashboard('reset', '', '', '', '', '').then((res) => {
-				if (res && res.error) {
-					const err = new Error(res.error);
-					err.code = res.error;
-					throw err;
-				}
-				if (app && app.dataset)
-					delete app.dataset.dashboard;
-				return res;
-			}, mapRpcError)
-		});
+                C.Dashboard.mount(host, provider, {
+                        urls: {
+                                network: link('network/network'),
+                                wireless: link('network/wireless'),
+                                devices: link('network/dhcp')
+                        },
+                        dashboardAttr: (app && app.dataset && app.dataset.dashboard) || '',
+                        saveLayout: (layout) => {
+                                const s = C.dashboardLayout.serialize(layout);
+                                return callSetDashboard('set', s.hero, s.topology, s.sections, s.monitor, s.tiles, s.details).then((res) => {
+                                        if (res && res.error) {
+                                                const err = new Error(res.error);
+                                                err.code = res.error;
+                                                throw err;
+                                        }
+                                        if (app && app.dataset)
+                                                app.dataset.dashboard = C.dashboardLayout.encodeAttr(layout);
+                                        return res;
+                                }, mapRpcError);
+                        },
+                        resetLayout: () => callSetDashboard('reset', '', '', '', '', '', '').then((res) => {
+                                if (res && res.error) {
+                                        const err = new Error(res.error);
+                                        err.code = res.error;
+                                        throw err;
+                                }
+                                if (app && app.dataset)
+                                        delete app.dataset.dashboard;
+                                return res;
+                        }, mapRpcError)
+                });
 
-		/* LuCI's own status widgets stay below the dashboard. While they are
-		   collapsed, pause LuCI's poll loop so the router is not queried twice. */
-		document.addEventListener('poll-start', () => {
-			if (!this.detailsOpen)
-				window.setTimeout(() => this.gatePoll(this.detailsOpen), 0);
-		});
-		C.detailsToggle(host, C.mode.get() === 'pro', (open) => this.gatePoll(open));
-	},
+                /* LuCI's own status widgets stay below the dashboard. While they are
+                   collapsed, pause LuCI's poll loop so the router is not queried twice. */
+                document.addEventListener('poll-start', () => {
+                        if (!this.detailsOpen)
+                                window.setTimeout(() => this.gatePoll(this.detailsOpen), 0);
+                });
+                C.detailsToggle(host, C.mode.get() === 'pro', (open) => this.gatePoll(open));
+        },
 
-	gatePoll(open) {
-		this.detailsOpen = !!open;
-		if (open) {
-			if (!poll.active())
-				poll.start();
-		}
-		else if (poll.active()) {
-			poll.stop();
-			/* our dashboard keeps updating, so a "Paused" badge would mislead */
-			if (typeof ui.hideIndicator === 'function')
-				ui.hideIndicator('poll-status');
-		}
-	}
+        gatePoll(open) {
+                this.detailsOpen = !!open;
+                if (open) {
+                        if (!poll.active())
+                                poll.start();
+                }
+                else if (poll.active()) {
+                        poll.stop();
+                        /* our dashboard keeps updating, so a "Paused" badge would mislead */
+                        if (typeof ui.hideIndicator === 'function')
+                                ui.hideIndicator('poll-status');
+                }
+        }
 });
