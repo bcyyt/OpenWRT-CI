@@ -415,6 +415,19 @@ function extnodes() {
         let out = [];
         let zteByIp = {};
 
+        /* ARP 表只读一遍建双向映射(原实现每个 MAC 整读 /proc/net/arp,
+         * 每 5s wired 调用 = 数十次 262KB 读+逐行正则, sys 占用可观) */
+        let arpByMac = {}, arpByIp = {};
+
+        for (let l in split(readfile(ARP, 262144) ?? '', '\n')) {
+                let r = match(l, /^([0-9.]+)\s+0x[0-9a-f]+\s+0x2\s+([0-9a-f:]+)\s/);
+
+                if (r) {
+                        arpByMac[r[2]] = r[1];
+                        arpByIp[r[1]] = r[2];
+                }
+        }
+
         /* ZTE mesh 节点名: uci zte-wifi node.ip+name
          * 网关IP→ARP→MAC 预建映射(网关ARP常新), 芯片按MAC直接命中,
          * 避免个别客户端 ARP 过期导致节点名丢失 */
@@ -425,16 +438,10 @@ function extnodes() {
 
                 zteByIp[n.ip] = n.name;
 
-                for (let l in split(readfile(ARP, 262144) ?? '', '\n')) {
-                        let r = match(l, /^([0-9.]+)\s+0x[0-9a-f]+\s+0x2\s+([0-9a-f:]+)\s/);
+                let am = arpByIp[n.ip];
+                let v = am ? norm_mac(am) : null;
 
-                        if (r && r[1] == n.ip) {
-                                let v = norm_mac(r[2]);
-
-                                if (v) zteByMac[v] = n.name;
-                                break;
-                        }
-                }
+                if (v) zteByMac[v] = n.name;
         });
 
         for (let f in (lsdir(TOPOEXT_DIR) ?? [])) {
@@ -487,15 +494,8 @@ function extnodes() {
                                         /* MAC 直接命中 ZTE 网关映射(稳), ARP 查客户端 IP(辅助) */
                                         let zte = zteByMac[v] ?? null, ip = null;
 
-                                        for (let l in split(readfile(ARP, 262144) ?? '', '\n')) {
-                                                let r = match(l, /^([0-9.]+)\s+0x[0-9a-f]+\s+0x2\s+([0-9a-f:]+)\s/);
-
-                                                if (r && r[2] == v) {
-                                                        ip = r[1];
-                                                        zte = zte ?? zteByIp[r[1]] ?? null;
-                                                        break;
-                                                }
-                                        }
+                                ip = arpByMac[v] ?? null;
+                                zte = zte ?? zteByIp[ip] ?? null;
 
                                         push(macs, { mac: v, ip, zte });
                                 }
@@ -514,17 +514,8 @@ function extnodes() {
                 if (!length(ports))
                         continue;
 
-                /* 从 /proc/net/arp 解析管理 IP 对应 MAC(纯读, 无网络请求) */
-                let mac = null;
-
-                for (let l in split(readfile(ARP, 262144) ?? '', '\n')) {
-                        let m = match(l, /^([0-9.]+)\s+0x[0-9a-f]+\s+0x2\s+([0-9a-f:]+)\s/);
-
-                        if (m && m[1] == o.ip) {
-                                mac = m[2];
-                                break;
-                        }
-                }
+                /* 管理口 MAC(预建 map, 纯内存) */
+                let mac = arpByIp[o.ip] ?? null;
 
                 let sfp = null;
 
