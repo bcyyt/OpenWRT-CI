@@ -84,11 +84,23 @@ HUT="$CB_DIR/files/usr/share/ucode/luci/template/themes/carbon/header.ut"
     && echo "carbon: header.ut 破缓存版本参数已加"
 echo "carbon: 静态实机验证版 $(cat $CB_DIR/files/usr/share/carbon/version 2>/dev/null) 已装配(watch+uci-defaults)"
 cp "$GITHUB_WORKSPACE/Scripts/inject/carbon.Makefile" "$CB_DIR/Makefile"
-CB_VER=$(cat "$CB_DIR/files/usr/share/carbon/version" 2>/dev/null | tr -- '-=.' '...' | sed 's/^\.//;s/\.$//;s/\.\.*/./g')
-# apk mkpkg 版本校验: 不允许 1.2.4-r38-r1 双 dash 段, 展示版 dash→点后作 PKG_VERSION
-# (2026-12-09 run 48308507887 四 carbon 腿全灭实锤; 树内 version 文件保留原样供 UI/破缓存)
-[ -n "$CB_VER" ] && sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=$CB_VER/" "$CB_DIR/Makefile" \
-    && echo "carbon: PKG_VERSION=$CB_VER"
+CB_VER_RAW=$(cat "$CB_DIR/files/usr/share/carbon/version" 2>/dev/null)
+# apk 版本校验(两次实锤): 主版本只允许 数字(.数字)*, 其后才是 -rN。
+#   1.2.4-r42-r1  双 dash → invalid      (run 48308507887 四 carbon 腿全灭)
+#   1.2.4.r42-r1  r42 跟在点后 → invalid (run 48332734219 四 carbon 腿全灭)
+# 唯一合法形态: PKG_VERSION=1.2.4 + PKG_RELEASE=42 → apk 版本 1.2.4-r42
+# 树内 version 文件保持 1.2.4-r42 原样, 供 UI 显示与 header.ut 破缓存。
+CB_BASE=$(echo "$CB_VER_RAW" | sed -n 's/^\([0-9][0-9.]*\)-r\([0-9][0-9]*\)$/\1/p')
+CB_REL=$(echo "$CB_VER_RAW" | sed -n 's/^\([0-9][0-9.]*\)-r\([0-9][0-9]*\)$/\2/p')
+if [ -n "$CB_BASE" ] && [ -n "$CB_REL" ]; then
+    sed -i -e "s/^PKG_VERSION:=.*/PKG_VERSION:=$CB_BASE/" \
+           -e "s/^PKG_RELEASE:=.*/PKG_RELEASE:=$CB_REL/" "$CB_DIR/Makefile" \
+        && echo "carbon: PKG_VERSION=$CB_BASE PKG_RELEASE=$CB_REL (apk 版本 $CB_BASE-r$CB_REL)"
+else
+    CB_VER=$(echo "$CB_VER_RAW" | tr -- '-=.' '...' | sed 's/^\.//;s/\.$//;s/\.\.*/./g')
+    [ -n "$CB_VER" ] && sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=$CB_VER/" "$CB_DIR/Makefile" \
+        && echo "carbon: PKG_VERSION=$CB_VER"
+fi
 WRT_ROOT=$PWD
 (cd "$CB_DIR" && make --no-print-directory -f Makefile TOPDIR="$WRT_ROOT" INCLUDE_DIR="$WRT_ROOT/include" -n >/dev/null 2>/tmp/cb_syntax.err) \
         && echo "carbon Makefile syntax: OK" \
