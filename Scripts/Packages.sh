@@ -84,7 +84,9 @@ HUT="$CB_DIR/files/usr/share/ucode/luci/template/themes/carbon/header.ut"
     && echo "carbon: header.ut 破缓存版本参数已加"
 echo "carbon: 静态实机验证版 $(cat $CB_DIR/files/usr/share/carbon/version 2>/dev/null) 已装配(watch+uci-defaults)"
 cp "$GITHUB_WORKSPACE/Scripts/inject/carbon.Makefile" "$CB_DIR/Makefile"
-CB_VER=$(cat "$CB_DIR/files/usr/share/carbon/version" 2>/dev/null)
+CB_VER=$(cat "$CB_DIR/files/usr/share/carbon/version" 2>/dev/null | tr -- '-=.' '...' | sed 's/^\.//;s/\.$//;s/\.\.*/./g')
+# apk mkpkg 版本校验: 不允许 1.2.4-r38-r1 双 dash 段, 展示版 dash→点后作 PKG_VERSION
+# (2026-12-09 run 48308507887 四 carbon 腿全灭实锤; 树内 version 文件保留原样供 UI/破缓存)
 [ -n "$CB_VER" ] && sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=$CB_VER/" "$CB_DIR/Makefile" \
     && echo "carbon: PKG_VERSION=$CB_VER"
 WRT_ROOT=$PWD
