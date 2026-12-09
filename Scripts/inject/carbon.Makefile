@@ -27,7 +27,7 @@ define Package/luci-theme-carbon
   CATEGORY:=LuCI
   TITLE:=Carbon Theme (Apple-style, beginner friendly)
   MAINTAINER:=bcyyt
-  DEPENDS:=+luci-base +flock +snmp-utils +snmp-utils +snmp-utils +snmp-utils
+  DEPENDS:=+luci-base +flock +snmp-utils +snmp-utils +snmp-utils +snmp-utils +snmp-utils
 endef
 
 define Build/Prepare

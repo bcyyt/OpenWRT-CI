@@ -33,6 +33,33 @@ poll_node() {
         [ -n "$sysname" ] || { rm -f "$tmp"; return 0; }
         sysdescr=$(snmpget -v2c -c "$comm" -m '' -Ovq -t $SNMP_TIMEOUT -r $SNMP_RETRIES "$ip" 1.3.6.1.2.1.1.1.0 2>/dev/null | tr -d '"')
 
+        # 学习 MAC 私有列(31.1.1.1.20): 整列一次 walk(1 个进程替代 9 个),
+        # OID 带端口序, Hex-STRING 多行续行由 awk 归并; 空口("")自然为空
+        local macmap AWKMAC
+        AWKMAC='/\.20\.[0-9]+ = / {
+                        if (port != "") print port, hex
+                        port = 0; hex = ""
+                        if (match($0, /\.20\.[0-9]+/)) {
+                                s = substr($0, RSTART + 4, RLENGTH - 4)
+                                port = s + 0
+                        }
+                        if (idx = index($0, "Hex-STRING: ")) {
+                                hex = substr($0, idx + 12)
+                                gsub(/ /, "", hex)
+                        }
+                        next
+                }
+                port > 0 && /^[0-9A-Fa-f ]+$/ {
+                        t = $0
+                        gsub(/ /, "", t)
+                        hex = hex t
+                }
+                END { if (port != "") print port, hex }'
+        macmap=$(snmpwalk -v2c -c "$comm" -m '' -t $SNMP_TIMEOUT -r $SNMP_RETRIES \
+                        "$ip" 1.3.6.1.2.1.31.1.1.1.20 2>/dev/null | awk "$AWKMAC")
+$(snmpwalk -v2c -c "$comm" -m '' -Ov -t $SNMP_TIMEOUT -r $SNMP_RETRIES "$ip" 1.3.6.1.2.1.31.1.1.1.20 2>/dev/null)
+MACTAB
+
         # ifTable: ifDescr(2) / ifOperStatus(8) / ifSpeed(5)
         local descr status speed
         descr=$(snmpwalk -v2c -c "$comm" -m '' -Ovq -t $SNMP_TIMEOUT -r $SNMP_RETRIES "$ip" 1.3.6.1.2.1.2.2.1.2 2>/dev/null | tr -d '"')
@@ -97,17 +124,14 @@ poll_node() {
                 # 当前行(自增前)同步取 octets, 防差一
                 iN=$(echo "$ino" | sed -n "${i}p"); oN=$(echo "$outo" | sed -n "${i}p")
                 iPo=$(echo "$pin" | sed -n "${i}p"); oPo=$(echo "$pout" | sed -n "${i}p")
-                if [ "$s" = "1" ]; then
-                        # 固件私有列 31.1.1.1.20.<idx>: 该口学习 MAC(OCTET STRING 6B/个)
-                        HX=$(snmpget -v2c -c "$comm" -m '' -Ovq -t 4 -r 1 "$ip" "1.3.6.1.2.1.31.1.1.1.20.$i" 2>/dev/null | sed 's/Hex-STRING://; s/0x//g' | tr -d ' \r\n"')
-                        if [ -n "$HX" ] && [ $((${#HX} % 12)) = 0 ] && [ ${#HX} -le 288 ]; then
-                                macs=""
-                                while [ -n "$HX" ]; do
-                                        M=$(echo "$HX" | cut -c1-12 | sed 's/../&:/g; s/:$//')
-                                        if [ -n "$macs" ]; then macs="$macs,$M"; else macs="$M"; fi
-                                        HX=$(echo "$HX" | cut -c13-)
-                                done
-                        fi
+                # 该口 MAC: 从整列 walk 的 macmap 取(1 个进程替代 9 个)
+                HX=$(printf '%s\n' "$macmap" | awk -v p="$i" '$1 == p { print $2 }')
+                if [ -n "$HX" ]; then
+                        while [ -n "$HX" ]; do
+                                M=$(echo "$HX" | cut -c1-12 | sed 's/../&:/g; s/:$//')
+                                if [ -n "$macs" ]; then macs="$macs,$M"; else macs="$M"; fi
+                                HX=$(echo "$HX" | cut -c13-)
+                        done
                 fi
                 i=$(( i + 1 ))
                 [ -n "$d" ] || continue
