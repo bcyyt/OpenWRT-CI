@@ -4,5 +4,11 @@
     "order": 95,
     "action": { "type": "view", "path": "system/carbon-update" },
     "depends": { "acl": [ "luci-theme-carbon-update" ] }
+  },
+  "admin/system/carbon-topoext": {
+    "title": "外置交换机",
+    "order": 96,
+    "action": { "type": "view", "path": "system/carbon-topoext" },
+    "depends": { "acl": [ "luci-theme-carbon" ] }
   }
 }
