@@ -1,5 +1,15 @@
 #!/bin/sh
 # v4.53 变更（2026-12-05）：fan_rpm 锁定 SBE1V1K 专属——其他机型（MTK 等）一律返回空自动隐藏
+# v4.54 变更（2026-12-10）：nft/tc 记账栈整体裁撤——
+# v4.55 变更（2026-12-10）：CPU 24h 曲线纯 RAM 化，flash 零写入——
+#   sys_hist 不再每 5 分钟整文件刷盘（满窗 10MB/天），不再建 /etc/adash；
+#   代价仅为重启后曲线从零重攒（页面端点读 RAM 副本，精度不受影响）
+#   ① 无页面消费的子系统全部移除：netdev adash_acct 计数表/分类规则、vidips/dlips 域名分类、
+#     dnsmasq nftset 种子(_sm_nftset_conf/_sm_sets_*)、tc egress 记账(_sm_tc_*)、
+#     client_accumulate 当日累计(/etc/adash/client-total-*)、PPPoE 记账(_sm_pppoe_acct_*)、
+#     _sm_cron_ensure cron 自愈；设备列表 rx/tx 回退 conntrack 即时值（前端速率=页面差分，不受影响）
+#   ② cron 端点改为 ?syssample=1：仅 sys_hist 采样（CPU 3h/24h 曲线），不再写账本
+#   —— flash 写盘从每分钟 5 文件降为仅 sys_hist 周期落盘
 # adash v1.0 — 低 CPU 状态仪表盘后端（QCB-ARGON 线专用），fork 自 statusmon v4.49
 # 低 CPU 改造（2026-11-24）：
 #   ① 无常驻采样：statusppe worker（5s debugfs dump + ubus top）移除——
@@ -145,411 +155,11 @@ if [ -z "$QUERY_STRING" ] && [ -s /tmp/adash-cache.json ] && [ -s /tmp/adash-cac
     [ "$_sm_cage" -le 25 ] && { cat /tmp/adash-cache.json; exit 0; }
 fi
 
-# ===== 流量分类计数表（v4.9 引入；v4.52 裁撤月/日分类归档引擎——PPE 硬转发下分类
-#       计数不可信，仅保留 netdev 计数表与客户端 set 生态，种子由 cron 维护保链完整）=====
-PROTO_DIR=/etc/adash
-SM_TABLE=adash_acct
-SM_CATS="web video game dns ntp download other"
-SM_LAN_DEV=br-lan
-SM_WAN_FILE=/tmp/adash-wan.dev
-SM_CLI_MARK=/tmp/adash-cli.rules
+# ===== CPU 24h 历史曲线（v4.55：纯 RAM 不落盘——重启后曲线从零重攒，
+#       换取 flash 零写入；页面端点读 RAM 副本，精度不受影响）=====
 SYS_HIST_TMP=/tmp/adash-sys-hist.txt
-SYS_HIST_FILE=/etc/adash/sys-hist.txt
 SYS_HIST_CPU=/tmp/adash-sys-hist.cpu
-SYS_HIST_FLUSH=/tmp/adash-sys-hist.flush
 SYS_HIST_WIN=86400
-
-_sm_wan_dev() {
-    local d
-    d=$(ifstatus wan 2>/dev/null | jsonfilter -e '@.l3_device' 2>/dev/null)
-    [ -n "$d" ] && [ -d "/sys/class/net/$d" ] && { echo "$d"; return 0; }
-    [ -d /sys/class/net/pppoe-wan ] && { echo pppoe-wan; return 0; }
-    echo "pppoe-wan"
-}
-
-# 流量记账设备：取 WAN 的物理底层口（.device，如 eth3），而非 PPPoE 逻辑口（.l3_device）。
-# v4.48 修复：flow offload 的转发流量走软件快路径，不经过 pppoe-wan 的 netdev 计数器，
-# 只有路由器本机流量才计入逻辑口 —— 实测 LAN→WAN 转发下载 678MB，pppoe-wan 仅增 2KB，
-# 导致「本月流量总计」严重偏低。物理口由驱动统计，offload 流量同样计入。
-# 口径说明：物理口为线速字节，含 PPPoE/PPP 封装开销（每包约 8-10 字节，满包 1500B 时 <1%）
-# 与非 PPP 背景帧，故略大于逻辑口 IP 载荷；与运营商计费口径一致。
-# nft 分类钩子仍绑定逻辑口（pppoe-wan 的 ingress 才是 IP 载荷，物理口是 PPPoE 封装）。
-_sm_wan_acct_dev() {
-    local d
-    d=$(ifstatus wan 2>/dev/null | jsonfilter -e '@.device' 2>/dev/null)
-    [ -n "$d" ] && [ -d "/sys/class/net/$d" ] && { echo "$d"; return 0; }
-    _sm_wan_dev
-}
-
-# 硬件转发（PPE/HNAT）检测：flow_offloading_hw=1 时已建立硬件会话的转发流量
-# 完全绕过 netfilter，nft netdev 钩子计数远低于物理口 —— 实测 MT7986 上 eth1
-# 计 7.1MB 时 nft 钩子仅 993KB。此时分类占比只能按慢路径样本估算，总量仍以
-# WAN 物理口 /proc/net/dev 为准（_sm_scale_cats 已按该总量缩放）。输出 1/0。
-_sm_hw_offload() {
-    local sw
-    sw=$(uci -q get firewall.@defaults[0].flow_offloading_hw 2>/dev/null)
-    [ "$sw" = "1" ] || { echo 0; return 0; }
-    # 存在 PPE/HNAT 硬件表且已有活动会话，才认为硬件加速确实在承载流量
-    # （2026-12-04: 补 MTK 布局——mtk_ppe 单文件 / SDK mtkhnat all_entry，
-    #  与 _ad_ppe_json 四布局同源；此前 MTK 线恒判 0 致分类缩放口径失真）
-    if [ -r /sys/kernel/debug/ppe0/entries ] || [ -r /sys/kernel/debug/ppe1/entries ]; then
-        echo 1
-        return 0
-    fi
-    if [ -r /sys/kernel/debug/mtk_ppe/entries ] && [ -n "$(cat /sys/kernel/debug/mtk_ppe/entries 2>/dev/null)" ]; then
-        echo 1
-        return 0
-    fi
-    if [ -r /sys/kernel/debug/hnat/all_entry ] && grep -q 'state=BIND' /sys/kernel/debug/hnat/all_entry 2>/dev/null; then
-        echo 1
-        return 0
-    fi
-    echo 0
-}
-
-_sm_lan6_elems() {
-    local e
-    e=$(ip -6 route show dev "$SM_LAN_DEV" 2>/dev/null | awk '
-      $1 ~ /^f[eE]80:/ { next }
-      $1 ~ /^ff/ { next }
-      /proto (kernel|static)/ { printf "%s, ", $1 }
-    ')
-    echo "${e}fe80::/10, ff00::/8"
-}
-
-_sm_nft_add_dl_rules() {
-    _sm_nft_cli_sets_ensure
-    nft add rule netdev $SM_TABLE dl 'meta l4proto { tcp, udp } th sport { 8567, 8568, 8569, 6881-6889, 9921, 9922, 25565, 27015, 3478, 43793 }' counter name "game_dl" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE dl 'meta l4proto { tcp, udp } th sport 53' counter name "dns_dl" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE dl 'meta l4proto { tcp, udp } th sport 123' counter name "ntp_dl" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE dl 'meta l4proto { tcp, udp } th sport 51413' counter name "download_dl" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE dl ip saddr @vidips4 counter name "video_dl" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE dl ip6 saddr @vidips6 counter name "video_dl" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE dl ip saddr @dlips4 counter name "download_dl" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE dl ip6 saddr @dlips6 counter name "download_dl" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE dl 'meta l4proto tcp th sport { 80, 443, 8443 }' counter name "web_dl" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE dl 'meta l4proto tcp th sport { 1935, 8000-8999 }' counter name "video_dl" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE dl 'meta l4proto udp th sport { 443, 1935, 8000-8999 }' counter name "video_dl" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE dl counter name "other_dl" return >/dev/null 2>&1
-}
-
-_sm_nft_cli_sets_ensure() {
-    # 上传 set 归属 netdev 表：与协议分类共用 ingress 钩子，flow offload 不绕过
-    if nft list set netdev $SM_TABLE cliul4 >/dev/null 2>&1 && \
-       nft list set netdev $SM_TABLE cliul6 >/dev/null 2>&1; then
-        return 0
-    fi
-    nft add set netdev $SM_TABLE cliul4 '{ type ipv4_addr; flags dynamic,timeout; timeout 1d; counter; }' >/dev/null 2>&1
-    nft add set netdev $SM_TABLE cliul6 '{ type ipv6_addr; flags dynamic,timeout; timeout 1d; counter; }' >/dev/null 2>&1
-    nft delete set netdev $SM_TABLE clidl4 >/dev/null 2>&1
-    nft delete set netdev $SM_TABLE clidl6 >/dev/null 2>&1
-    # 升级迁移：旧 inet 动态 set 表不再需要
-    nft delete table inet adash_cli >/dev/null 2>&1
-}
-
-_sm_nft_cli_rules_ensure() {
-    [ -s "$SM_CLI_MARK" ] && return 0
-    nft list set netdev $SM_TABLE cliul4 >/dev/null 2>&1 || return 1
-    local dump
-    dump=$(nft list table netdev $SM_TABLE 2>/dev/null)
-    case "$dump" in *'@cliul4'*) ;; *)
-        nft insert rule netdev $SM_TABLE ul ip saddr @lanv4 ip daddr != @lanv4 add @cliul4 '{ ip saddr }' >/dev/null 2>&1
-    ;; esac
-    case "$dump" in *'@cliul6'*) ;; *)
-        nft insert rule netdev $SM_TABLE ul ip6 saddr != fe80::/10 ip6 saddr != ff00::/8 ip6 saddr @lan6 ip6 daddr != @lan6 add @cliul6 '{ ip6 saddr }' >/dev/null 2>&1
-    ;; esac
-    echo ok > "$SM_CLI_MARK" 2>/dev/null
-}
-
-_sm_nft_refresh_lan6() {
-    local V6EL OLDV6
-    V6EL=$(_sm_lan6_elems)
-    OLDV6=$(cat /tmp/adash-lan6.elems 2>/dev/null)
-    [ "$V6EL" = "$OLDV6" ] && return 0
-    nft flush set netdev $SM_TABLE lan6 >/dev/null 2>&1
-    nft add element netdev $SM_TABLE lan6 '{ '"$(echo "$V6EL" | sed 's/, *$//')"' }' >/dev/null 2>&1
-    echo "$V6EL" > /tmp/adash-lan6.elems 2>/dev/null
-}
-
-_sm_nft_ensure() {
-    local SM_WAN_DEV CUR_WAN NEED_FULL=0 CUR_IFIDX OLD_BIND OLD_IFIDX NEED_REBIND
-    SM_WAN_DEV=$(_sm_wan_dev)
-    if nft list table netdev $SM_TABLE >/dev/null 2>&1; then
-        if ! nft list chain netdev $SM_TABLE dl >/dev/null 2>&1; then
-            nft delete table netdev $SM_TABLE >/dev/null 2>&1
-            NEED_FULL=1
-        fi
-    else
-        NEED_FULL=1
-    fi
-    if [ "$NEED_FULL" = "0" ]; then
-        CUR_WAN=$(nft list chain netdev $SM_TABLE dl 2>/dev/null | awk '/hook ingress device/{
-            for(i=1;i<=NF;i++) if($i=="device"){ gsub(/"/,"",$(i+1)); print $(i+1); exit }
-        }')
-        CUR_IFIDX=$(cat /sys/class/net/"$SM_WAN_DEV"/ifindex 2>/dev/null)
-        OLD_BIND=$(cat "$SM_WAN_FILE" 2>/dev/null)
-        OLD_IFIDX=${OLD_BIND##* }
-        NEED_REBIND=0
-        [ -n "$CUR_WAN" ] && [ "$CUR_WAN" != "$SM_WAN_DEV" ] && NEED_REBIND=1
-        [ -n "$OLD_IFIDX" ] && [ -n "$CUR_IFIDX" ] && [ "$CUR_IFIDX" != "$OLD_IFIDX" ] && NEED_REBIND=1
-        if [ "$NEED_REBIND" = "1" ]; then
-            rm -f "$SM_CLI_MARK"
-            nft delete chain netdev $SM_TABLE dl >/dev/null 2>&1
-            nft add chain netdev $SM_TABLE dl '{ type filter hook ingress device "'"$SM_WAN_DEV"'" priority -100; policy accept; }' >/dev/null 2>&1
-            _sm_nft_add_dl_rules
-        fi
-        _sm_nft_cli_sets_ensure
-        _sm_nft_cli_rules_ensure
-        _sm_nft_refresh_lan6
-        echo "$SM_WAN_DEV $CUR_IFIDX" > "$SM_WAN_FILE" 2>/dev/null
-        return 0
-    fi
-    rm -f "$SM_CLI_MARK"
-    nft add table netdev $SM_TABLE >/dev/null 2>&1 || return 1
-    local c d LAN4 V6EL
-    for c in $SM_CATS; do for d in ul dl; do nft add counter netdev $SM_TABLE ${c}_${d} >/dev/null 2>&1; done; done
-    LAN4=$(ip -4 route show dev $SM_LAN_DEV 2>/dev/null | awk '/proto kernel/{print $1; exit}')
-    [ -n "$LAN4" ] || LAN4="192.168.10.0/24"
-    nft add set netdev $SM_TABLE lanv4 '{ type ipv4_addr; flags interval; elements = { '"$LAN4"', 224.0.0.0/4, 255.255.255.255 }; }' >/dev/null 2>&1
-    V6EL=$(_sm_lan6_elems)
-    nft add set netdev $SM_TABLE lan6 '{ type ipv6_addr; flags interval; elements = { '"$(echo "$V6EL" | sed 's/, *$//')"' }; }' >/dev/null 2>&1
-    _sm_nft_cli_sets_ensure
-    nft add set netdev $SM_TABLE vidips4 '{ type ipv4_addr; }' >/dev/null 2>&1
-    nft add set netdev $SM_TABLE vidips6 '{ type ipv6_addr; }' >/dev/null 2>&1
-    nft add set netdev $SM_TABLE dlips4 '{ type ipv4_addr; }' >/dev/null 2>&1
-    nft add set netdev $SM_TABLE dlips6 '{ type ipv6_addr; }' >/dev/null 2>&1
-    nft add chain netdev $SM_TABLE ul '{ type filter hook ingress device "'"$SM_LAN_DEV"'" priority -100; policy accept; }' >/dev/null 2>&1
-    nft add chain netdev $SM_TABLE dl '{ type filter hook ingress device "'"$SM_WAN_DEV"'" priority -100; policy accept; }' >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE ul ip daddr @lanv4 return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE ul ip6 daddr @lan6 return >/dev/null 2>&1
-    # v4.42：上行客户端计数（LAN 源、非 LAN 目的）；add 不 return，不影响后续分类
-    nft add rule netdev $SM_TABLE ul ip saddr @lanv4 ip daddr != @lanv4 add @cliul4 '{ ip saddr }' >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE ul ip6 saddr != fe80::/10 ip6 saddr != ff00::/8 ip6 saddr @lan6 ip6 daddr != @lan6 add @cliul6 '{ ip6 saddr }' >/dev/null 2>&1
-    # v4.10: WAN ingress 无需排除 LAN 源地址 >/dev/null 2>&1
-    # v4.10: WAN ingress 无需排除 LAN IPv6 源地址 >/dev/null 2>&1
-    # 分类顺序：game → dns → ntp → download(51413) → 域名IP(vidips/dlips) → web(80/443/8443 tcp)
-    #           → video(1935,8000-8999 + QUIC udp443) → other
-    # 上行按目的端口，下行按源端口；计数后 return 防止落入 other 重复计数
-    nft add rule netdev $SM_TABLE ul 'meta l4proto { tcp, udp } th dport { 8567, 8568, 8569, 6881-6889, 9921, 9922, 25565, 27015, 3478, 43793 }' counter name "game_ul" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE dl 'meta l4proto { tcp, udp } th sport { 8567, 8568, 8569, 6881-6889, 9921, 9922, 25565, 27015, 3478, 43793 }' counter name "game_dl" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE ul 'meta l4proto { tcp, udp } th dport 53' counter name "dns_ul" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE dl 'meta l4proto { tcp, udp } th sport 53' counter name "dns_dl" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE ul 'meta l4proto { tcp, udp } th dport 123' counter name "ntp_ul" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE dl 'meta l4proto { tcp, udp } th sport 123' counter name "ntp_dl" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE ul 'meta l4proto { tcp, udp } th dport 51413' counter name "download_ul" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE dl 'meta l4proto { tcp, udp } th sport 51413' counter name "download_dl" return >/dev/null 2>&1
-    # v4.12 域名优先分类（须在 web 之前命中）
-    nft add rule netdev $SM_TABLE ul ip daddr @vidips4 counter name "video_ul" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE ul ip6 daddr @vidips6 counter name "video_ul" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE ul ip daddr @dlips4 counter name "download_ul" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE ul ip6 daddr @dlips6 counter name "download_ul" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE dl ip saddr @vidips4 counter name "video_dl" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE dl ip6 saddr @vidips6 counter name "video_dl" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE dl ip saddr @dlips4 counter name "download_dl" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE dl ip6 saddr @dlips6 counter name "download_dl" return >/dev/null 2>&1
-    # v4.12：web 仅 TCP；QUIC(udp 443) 为视频 App 实际载体，归 video
-    nft add rule netdev $SM_TABLE ul 'meta l4proto tcp th dport { 80, 443, 8443 }' counter name "web_ul" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE dl 'meta l4proto tcp th sport { 80, 443, 8443 }' counter name "web_dl" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE ul 'meta l4proto tcp th dport { 1935, 8000-8999 }' counter name "video_ul" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE dl 'meta l4proto tcp th sport { 1935, 8000-8999 }' counter name "video_dl" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE ul 'meta l4proto udp th dport { 443, 1935, 8000-8999 }' counter name "video_ul" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE dl 'meta l4proto udp th sport { 443, 1935, 8000-8999 }' counter name "video_dl" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE ul 'ether type { ip, ip6 }' counter name "other_ul" return >/dev/null 2>&1
-    nft add rule netdev $SM_TABLE dl counter name "other_dl" return >/dev/null 2>&1
-    echo "$SM_WAN_DEV $(cat /sys/class/net/"$SM_WAN_DEV"/ifindex 2>/dev/null)" > "$SM_WAN_FILE" 2>/dev/null
-    _sm_sets_restore
-    return 0
-}
-
-_sm_sets_dump() {
-    nft list set netdev $SM_TABLE "$1" 2>/dev/null | tr ',{}' '\n' | awk '{
-      gsub(/^[ \t]+|[ \t]+$/, "")
-      if($0 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) print $0
-      else if($0 ~ /^[0-9a-fA-F:]+$/ && index($0,":")) print $0
-    }'
-}
-
-_sm_sets_restore() {
-    local f el
-    mkdir -p "$PROTO_DIR" 2>/dev/null
-    for f in vidips4 vidips6 dlips4 dlips6; do
-        [ -s "$PROTO_DIR/$f.txt" ] || continue
-        el=$(awk 'NF && !seen[$0]++{printf "%s, ", $0}' "$PROTO_DIR/$f.txt")
-        [ -n "$el" ] && nft add element netdev $SM_TABLE $f '{ '"$(echo "$el" | sed 's/, *$//')"' }' >/dev/null 2>&1
-    done
-}
-
-_sm_sets_save() {
-    local f
-    mkdir -p "$PROTO_DIR" 2>/dev/null
-    for f in vidips4 vidips6 dlips4 dlips6; do
-        _sm_sets_dump "$f" | awk 'NF && !seen[$0]++' > "$PROTO_DIR/$f.txt"
-    done
-}
-
-_sm_resolve_hosts() {
-    local h
-    for h in $1; do
-        nslookup "$h" 127.0.0.1 2>/dev/null
-    done | awk '
-      /^Address:/{
-        a=$2
-        if(a=="") next
-        if(a ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/){
-          if(a ~ /^10\./ || a ~ /^192\.168\./ || a ~ /^127\./ || a ~ /^169\.254\./) next
-          if(a ~ /^172\.(1[6-9]|2[0-9]|3[01])\./) next
-          print a; next
-        }
-        if(a ~ /:/ && a !~ /\./){
-          if(a ~ /^[fF][eE]80:/ || a ~ /^[fF][cCdD]/ || a ~ /^::1$/) next
-          print a
-        }
-      }'
-}
-
-_sm_sets_add_ips() {
-    local set=$1 v4="" v6="" ip
-    while read -r ip; do
-        [ -z "$ip" ] && continue
-        case "$ip" in
-            *:*) v6="$v6$ip, " ;;
-            *) v4="$v4$ip, " ;;
-        esac
-    done
-    [ -n "$v4" ] && nft add element netdev $SM_TABLE ${set}4 '{ '"$(echo "$v4" | sed 's/, *$//')"' }' >/dev/null 2>&1
-    [ -n "$v6" ] && nft add element netdev $SM_TABLE ${set}6 '{ '"$(echo "$v6" | sed 's/, *$//')"' }' >/dev/null 2>&1
-}
-
-_sm_nftset_conf() {
-    local dir conf
-    dir=$(awk -F= '/^conf-dir=/{print $2; exit}' /var/etc/dnsmasq.conf* 2>/dev/null)
-    [ -n "$dir" ] || dir=/tmp/dnsmasq.cfg01411c.d
-    dir=${dir%%,*}
-    mkdir -p "$dir" 2>/dev/null
-    conf=$dir/adash-nftset.conf
-    cat > "$conf.new" << 'EOF'
-nftset=/bilibili.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/bilivideo.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/bilivideo.cn/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/hdslb.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/biliapi.net/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/biliapi.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/b23.tv/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/acfun.cn/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/douyin.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/douyinvod.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/douyinstatic.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/iesdouyin.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/amemv.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/snssdk.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/byteimg.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/pstatp.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/ixigua.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/toutiaoimg.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/ibytedtos.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/tiktok.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/tiktokcdn.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/iqiyi.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/iqiyipic.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/qiyi.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/qiyipic.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/youku.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/ykimg.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/video.qq.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/v.qq.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/vlong.qq.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/tencentvideo.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/vqq.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/mgtv.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/hitv.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/huya.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/mszxyun.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/douyu.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/douyucdn.cn/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/douyucdn.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/kuaishou.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/yximgs.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/kwimgs.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/gifshow.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/youtube.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/youtu.be/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/googlevideo.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/ytimg.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/gvt1.com/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/bilibili.tv/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/migu.cn/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/cmvideo.cn/4#netdev#adash_acct#vidips4,6#netdev#adash_acct#vidips6
-nftset=/pan.baidu.com/4#netdev#adash_acct#dlips4,6#netdev#adash_acct#dlips6
-nftset=/baidupcs.com/4#netdev#adash_acct#dlips4,6#netdev#adash_acct#dlips6
-nftset=/pcs.baidu.com/4#netdev#adash_acct#dlips4,6#netdev#adash_acct#dlips6
-nftset=/aliyundrive.com/4#netdev#adash_acct#dlips4,6#netdev#adash_acct#dlips6
-nftset=/alipan.com/4#netdev#adash_acct#dlips4,6#netdev#adash_acct#dlips6
-nftset=/quark.cn/4#netdev#adash_acct#dlips4,6#netdev#adash_acct#dlips6
-nftset=/123pan.com/4#netdev#adash_acct#dlips4,6#netdev#adash_acct#dlips6
-nftset=/123pan.cn/4#netdev#adash_acct#dlips4,6#netdev#adash_acct#dlips6
-nftset=/115.com/4#netdev#adash_acct#dlips4,6#netdev#adash_acct#dlips6
-nftset=/drive.uc.cn/4#netdev#adash_acct#dlips4,6#netdev#adash_acct#dlips6
-nftset=/cloud.189.cn/4#netdev#adash_acct#dlips4,6#netdev#adash_acct#dlips6
-EOF
-    if [ ! -f "$conf" ] || ! cmp -s "$conf.new" "$conf" 2>/dev/null; then
-        mv -f "$conf.new" "$conf"
-        killall -HUP dnsmasq >/dev/null 2>&1
-    else
-        rm -f "$conf.new"
-    fi
-}
-
-_sm_sets_harvest() {
-    [ -f /proc/net/nf_conntrack ] || return 0
-    awk '
-      BEGIN{
-        skip["223.5.5.5"]=1; skip["223.6.6.6"]=1; skip["8.8.8.8"]=1; skip["8.8.4.4"]=1
-        skip["1.1.1.1"]=1; skip["1.0.0.1"]=1; skip["114.114.114.114"]=1
-        skip["119.29.29.29"]=1; skip["180.76.76.76"]=1; skip["9.9.9.9"]=1
-      }
-      {
-        p=$3; d1=""; dport=""; b1=0; b2=0; pk=0
-        for(i=1;i<=NF;i++){
-          if($i~/^dst=/&&d1=="") d1=substr($i,5)
-          if($i~/^dport=/&&dport=="") dport=substr($i,7)
-          if($i~/^bytes=/){ if(!b1) b1=substr($i,7)+0; else b2=substr($i,7)+0 }
-          if($i~/^packets=/) pk+=substr($i,9)+0
-        }
-        if(d1==""||dport!="443") next
-        if(skip[d1]) next
-        if(d1 ~ /^10\./ || d1 ~ /^192\.168\./ || d1 ~ /^127\./ || d1 ~ /^169\.254\./) next
-        if(d1 ~ /^172\.(1[6-9]|2[0-9]|3[01])\./) next
-        if(d1 ~ /^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\./) next
-        if(d1 ~ /^[fF][eE]80:/ || d1 ~ /^[fF][cCdD]/ || d1=="::1") next
-        bytes=b1+b2
-        if(p=="udp") print d1
-        else if(p=="tcp" && (bytes>=262144 || pk>=200)) print d1
-      }
-    ' /proc/net/nf_conntrack | _sm_sets_add_ips vidips
-}
-
-_sm_sets_seed() {
-    local stamp=/tmp/adash-seed.ts last=0
-    last=$(cat "$stamp" 2>/dev/null || echo 0)
-    _sm_nftset_conf
-    _sm_sets_harvest
-    [ $((NOW - last)) -lt 300 ] && { _sm_sets_save; return 0; }
-    echo "$NOW" > "$stamp"
-    local VID_HOSTS="www.bilibili.com api.bilibili.com live.bilibili.com upos-sz-mirrorcos.bilivideo.com upos-sz-mirrorhw.bilivideo.com upos-sz-estghw.bilivideo.com upos-sz-mirrorali.bilivideo.com i0.hdslb.com i1.hdslb.com i2.hdslb.com www.douyin.com v3-web.douyinvod.com lf3-cdn-tos.douyinstatic.com www.iqiyi.com cache.video.iqiyi.com v.youku.com video.qq.com www.mgtv.com www.huya.com www.douyu.com live.kuaishou.com www.youtube.com googlevideo.com"
-    local DL_HOSTS="pan.baidu.com d.pcs.baidu.com www.aliyundrive.com www.alipan.com pan.quark.cn cloud.189.cn www.123pan.com 115.com drive.uc.cn"
-    _sm_sets_restore
-    _sm_resolve_hosts "$VID_HOSTS" | _sm_sets_add_ips vidips
-    _sm_resolve_hosts "$DL_HOSTS" | _sm_sets_add_ips dlips
-    _sm_sets_save
-}
-
-_sm_cron_ensure() {
-    grep -q 'adash-acct-accumulate' /etc/crontabs/root 2>/dev/null && return 0
-    mkdir -p /etc/crontabs 2>/dev/null
-    touch /etc/crontabs/root 2>/dev/null
-    echo '* * * * * QUERY_STRING=accumulate=1 /www/cgi-bin/adash >/dev/null 2>&1 # adash-acct-accumulate' >> /etc/crontabs/root
-    /etc/init.d/cron reload >/dev/null 2>&1
-}
 
 # v4.16：CPU/内存/温度 24h 滚动采样（cron 每分钟，独立 CPU 窗口）
 _sm_sys_hist_cpu() {
@@ -638,9 +248,7 @@ _sm_sys_hist_mem() {
 }
 
 sys_hist_sample() {
-    local cpu mem temp cut lastf first=0
-    mkdir -p "$PROTO_DIR" 2>/dev/null
-    [ -s "$SYS_HIST_TMP" ] || { [ -s "$SYS_HIST_FILE" ] && cp -f "$SYS_HIST_FILE" "$SYS_HIST_TMP" 2>/dev/null; }
+    local cpu mem temp cut first=0
     [ -f "$SYS_HIST_CPU" ] || first=1
     cpu=$(_sm_sys_hist_cpu)
     # adash：无 worker，直接用 _sm_sys_hist_cpu 的 1 分钟差分（成本≈0）
@@ -655,17 +263,10 @@ sys_hist_sample() {
         printf '%s %s %s %s %s\n' "$NOW" "$cpu" "$mem" "$temp" "$disk"
     } > "$SYS_HIST_TMP.new" 2>/dev/null
     mv -f "$SYS_HIST_TMP.new" "$SYS_HIST_TMP" 2>/dev/null
-    lastf=$(cat "$SYS_HIST_FLUSH" 2>/dev/null || echo 0)
-    case "$lastf" in ''|*[!0-9]*) lastf=0 ;; esac
-    if [ $((NOW - lastf)) -ge 300 ]; then
-        cp -f "$SYS_HIST_TMP" "$SYS_HIST_FILE" 2>/dev/null
-        echo "$NOW" > "$SYS_HIST_FLUSH"
-    fi
 }
 
 sys_hist_json() {
     local f="$SYS_HIST_TMP"
-    [ -s "$f" ] || f="$SYS_HIST_FILE"
     [ -s "$f" ] || { echo '{"points":[]}'; return; }
     awk -v cut="$((NOW - SYS_HIST_WIN))" '
       BEGIN{print "{\"points\":["}
@@ -676,8 +277,6 @@ sys_hist_json() {
       END{print "]}"}
     ' "$f"
 }
-
-# $1 = force（1 = 强制刷写今日归档，供 ?proto_day 弹窗打开时用）
 
 
 # ===== PPPoE 接口字节跨重拨累计（v4.26）=====
@@ -729,20 +328,6 @@ _sm_pppoe_fold() {
     esac
 }
 
-_sm_pppoe_acct_tick() {
-    _sm_pppoe_acct_load
-    for iface in /sys/class/net/pppoe-* /sys/class/net/ppp-*; do
-        [ -e "$iface" ] || continue
-        iface=$(basename "$iface")
-        case "$iface" in pppoe-*|ppp-*) ;; *) continue ;; esac
-        _cnt=$(awk -v n="$iface:" '$1==n{print $2" "$10; exit}' /proc/net/dev 2>/dev/null)
-        rx_bytes=${_cnt%% *}; tx_bytes=${_cnt#* }
-        rx_bytes=${rx_bytes:-0}; tx_bytes=${tx_bytes:-0}
-        _sm_pppoe_fold
-    done
-    [ -n "$PPPACC_NAMES" ] && _sm_pppoe_acct_save
-}
-
 _sm_pppoe_acct_save() {
     : > "$PPPOE_ACCT.new"
     for _n in $PPPACC_NAMES; do
@@ -751,300 +336,6 @@ _sm_pppoe_acct_save() {
         [ -n "$_v" ] && echo "$_n $_v" >> "$PPPOE_ACCT.new"
     done
     [ -s "$PPPOE_ACCT.new" ] && mv -f "$PPPOE_ACCT.new" "$PPPOE_ACCT"
-}
-
-# ===== 客户端流量持久累计引擎（v4.42，上传 nft ingress + 下载 tc egress）=====
-# 上传：netdev/adash_acct 的 cliul4/cliul6 动态 set。br-lan ingress(-100)
-#       先于 flowtable(offload, prio 0) 执行，offload 下仍完整计数。
-# 下载：br-lan 物理端口 egress clsact 的 u32 过滤器按目的 IP 计数。WAN ingress
-#       是 DNAT 前地址（目的还是公网 IP），拿不到客户端；网桥主设备 egress 分类器
-#       看不到转发帧，必须挂到物理端口；端口 egress 已是 DNAT 后地址，且 flow
-#       offload 下仍走 dev_queue_xmit，因此可计数（依赖 tc-tiny）。
-#       pref 1/2 用 LAN 源地址提前放行，排除路由器本机产生/内网互访流量。
-# 每次采样与快照做差，增量按 MAC 归属累加到当日文件；计数器重建时按重置处理。
-# 从旧口径切换过来时 src!=tcegress，首采只建基准不累加。
-CLIENT_STATE=/tmp/adash-client-state.txt
-CLIENT_RATEF=/tmp/adash-client-rate.txt
-TC_BRIDGE=br-lan
-TC_MAP=/tmp/adash-tc-map.txt
-TC_DESIRED=/tmp/adash-tc-desired.txt
-TC_SRC_MARK=/tmp/adash-tc-src.txt
-TC_PORTS=""
-
-# 网桥主设备的 egress 分类器看不到转发帧，必须挂到 br-lan 的物理端口上
-_sm_tc_ports() {
-    local p
-    for p in /sys/class/net/"$TC_BRIDGE"/brif/*; do
-        [ -e "$p" ] || continue
-        p=${p##*/}
-        [ "$(cat /sys/class/net/"$p"/operstate 2>/dev/null)" = "up" ] || continue
-        echo "$p"
-    done
-}
-
-_sm_tc_ready() {
-    command -v tc >/dev/null 2>&1 || return 1
-    TC_PORTS=""
-    local p
-    for p in $(_sm_tc_ports); do
-        if ! tc qdisc show dev "$p" 2>/dev/null | grep -q clsact; then
-            tc qdisc add dev "$p" clsact >/dev/null 2>&1 || continue
-            : > "$TC_MAP"
-            : > "$TC_SRC_MARK"
-        fi
-        TC_PORTS="$TC_PORTS $p"
-    done
-    [ -n "$TC_PORTS" ]
-}
-
-_sm_tc_src_ensure() {
-    local lan4 v6el sig p cur
-    lan4=$(ip -4 route show dev "$SM_LAN_DEV" 2>/dev/null | awk '/proto kernel/{printf "%s ",$1}')
-    [ -n "$lan4" ] || lan4=192.168.10.0/24
-    v6el=$(_sm_lan6_elems)
-    sig="4:$lan4 6:$v6el"
-    : > "$TC_SRC_MARK.new"
-    for p in $TC_PORTS; do
-        echo "$p|$sig" >> "$TC_SRC_MARK.new"
-        cur=$(awk -F'|' -v d="$p" '$1==d{print $2;exit}' "$TC_SRC_MARK" 2>/dev/null)
-        [ "$cur" = "$sig" ] && continue
-        tc filter del dev "$p" egress protocol ip pref 1 >/dev/null 2>&1
-        tc filter del dev "$p" egress protocol ipv6 pref 2 >/dev/null 2>&1
-        for cur in $lan4 127.0.0.0/8 169.254.0.0/16; do
-            tc filter add dev "$p" egress protocol ip pref 1 u32 match ip src "$cur" action ok >/dev/null 2>&1
-        done
-        for cur in $(echo "$v6el" | tr ',' ' '); do
-            [ -n "$cur" ] && tc filter add dev "$p" egress protocol ipv6 pref 2 u32 match ip6 src "$cur" action ok >/dev/null 2>&1
-        done
-    done
-    mv -f "$TC_SRC_MARK.new" "$TC_SRC_MARK"
-}
-
-_sm_tc_desired_build() {
-    local out="$1" clients="$1.clients" p fam ip
-    : > "$clients"
-    [ "$LSE" != /dev/null ] && awk '$3 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && $3!="0.0.0.0"{print "4|"$3}' "$LSE" >> "$clients"
-    ip -4 neigh show dev "$SM_LAN_DEV" 2>/dev/null | awk '
-      {ip=$1;mac="";for(i=2;i<NF;i++)if($i=="lladdr")mac=$(i+1)
-       if(ip==""||mac==""||mac=="00:00:00:00:00:00")next
-       if($NF!="REACHABLE"&&$NF!="DELAY"&&$NF!="PROBE"&&$NF!="STALE")next
-       print "4|"ip}' >> "$clients"
-    ip -6 neigh show dev "$SM_LAN_DEV" 2>/dev/null | awk '
-      {ip=$1;mac="";for(i=2;i<NF;i++)if($i=="lladdr")mac=$(i+1)
-       if(ip==""||mac==""||mac=="00:00:00:00:00:00")next
-       if($NF!="REACHABLE"&&$NF!="DELAY"&&$NF!="PROBE"&&$NF!="STALE")next
-       if(index(ip,":")==0||substr(ip,1,5)=="fe80:")next
-       print "6|"ip}' >> "$clients"
-    sort -u "$clients" > "$clients.new" && mv -f "$clients.new" "$clients"
-    : > "$out"
-    for p in $TC_PORTS; do
-        while IFS='|' read -r fam ip; do
-            [ -n "$fam" ] && [ -n "$ip" ] && echo "$p|$fam|$ip" >> "$out"
-        done < "$clients"
-    done
-    sort -u "$out" > "$out.new" && mv -f "$out.new" "$out"
-}
-
-_sm_tc_rebuild() {
-    local p dev fam ip major minor
-    [ -n "$TC_PORTS" ] || return 1
-    : > "$TC_MAP.new"
-    for p in $TC_PORTS; do
-        tc filter del dev "$p" egress protocol ip pref 100 >/dev/null 2>&1
-        tc filter del dev "$p" egress protocol ipv6 pref 200 >/dev/null 2>&1
-        if grep -q "^$p|4|" "$TC_DESIRED" 2>/dev/null; then
-            tc filter add dev "$p" egress protocol ip pref 100 u32 match ip dst 0.0.0.0/32 action pass >/dev/null 2>&1
-            major=$(tc filter show dev "$p" egress pref 100 2>/dev/null | awk '/fh [0-9a-f]+: ht/{for(i=1;i<=NF;i++)if($i=="fh"){h=$(i+1);sub(/:.*/,"",h);print h;exit}}')
-            minor=100
-            while IFS='|' read -r dev fam ip; do
-                [ "$dev" = "$p" ] && [ "$fam" = 4 ] || continue
-                [ -n "$major" ] || break
-                tc filter add dev "$p" egress protocol ip pref 100 handle "${major}::${minor}" u32 match ip dst "$ip"/32 action pass >/dev/null 2>&1 && \
-                    echo "$p|4|$major|$minor|$ip" >> "$TC_MAP.new"
-                minor=$((minor + 1))
-            done < "$TC_DESIRED"
-        fi
-        if grep -q "^$p|6|" "$TC_DESIRED" 2>/dev/null; then
-            tc filter add dev "$p" egress protocol ipv6 pref 200 u32 match ip6 dst ::/128 action pass >/dev/null 2>&1
-            major=$(tc filter show dev "$p" egress pref 200 2>/dev/null | awk '/fh [0-9a-f]+: ht/{for(i=1;i<=NF;i++)if($i=="fh"){h=$(i+1);sub(/:.*/,"",h);print h;exit}}')
-            minor=100
-            while IFS='|' read -r dev fam ip; do
-                [ "$dev" = "$p" ] && [ "$fam" = 6 ] || continue
-                [ -n "$major" ] || break
-                tc filter add dev "$p" egress protocol ipv6 pref 200 handle "${major}::${minor}" u32 match ip6 dst "$ip"/128 action pass >/dev/null 2>&1 && \
-                    echo "$p|6|$major|$minor|$ip" >> "$TC_MAP.new"
-                minor=$((minor + 1))
-            done < "$TC_DESIRED"
-        fi
-    done
-    mv -f "$TC_MAP.new" "$TC_MAP"
-}
-
-client_accumulate() {
-    if command -v flock >/dev/null 2>&1; then
-        exec 8>/tmp/adash-client.lock
-        flock -n -x 8 2>/dev/null || return 1
-    fi
-    nft list chain netdev $SM_TABLE dl >/dev/null 2>&1 || _sm_nft_ensure
-    _sm_nft_cli_sets_ensure
-    _sm_nft_cli_rules_ensure
-    TODAY=$(date +%F)
-    TOTALF="$PROTO_DIR/client-total-$TODAY.txt"
-    [ -d "$PROTO_DIR" ] || mkdir -p "$PROTO_DIR" 2>/dev/null
-    LSE=/tmp/dhcp.leases
-    [ -f "$LSE" ] || LSE=/dev/null
-    CSIN="$CLIENT_STATE"; [ -s "$CSIN" ] || CSIN=/dev/null
-    TOTIN="$TOTALF";     [ -s "$TOTIN" ] || TOTIN=/dev/null
-    RIN="$CLIENT_RATEF"; [ -s "$RIN" ] || RIN=/dev/null
-    N4F=/tmp/.sm_can4.$$
-    N6F=/tmp/.sm_can6.$$
-    NFTF=/tmp/.sm_nftcli.$$
-    TCF=/tmp/.sm_tc.$$
-    MAPL=/tmp/.sm_tcmapl.$$
-    ip -4 neigh show 2>/dev/null > "$N4F"
-    ip -6 neigh show 2>/dev/null > "$N6F"
-    {
-        echo "===ul4==="
-        nft list set netdev $SM_TABLE cliul4 2>/dev/null
-        echo "===ul6==="
-        nft list set netdev $SM_TABLE cliul6 2>/dev/null
-    } > "$NFTF"
-    : > "$TCF"
-    TC_REBUILT=0
-    if _sm_tc_ready; then
-        _sm_tc_src_ensure
-        _sm_tc_desired_build "$TC_DESIRED"
-        awk -F'|' 'NF>=5{print $1"|"$2"|"$5}' "$TC_MAP" 2>/dev/null | sort -u > "$MAPL"
-        cmp -s "$MAPL" "$TC_DESIRED" || TC_REBUILT=1
-        for p in $TC_PORTS; do
-            echo "===dev $p" >> "$TCF"
-            tc -s filter show dev "$p" egress >> "$TCF" 2>/dev/null
-        done
-    fi
-    MAPIN="$TC_MAP"; [ -s "$MAPIN" ] || MAPIN=/dev/null
-    rm -f "$TOTALF.new" "$CLIENT_STATE.new" "$CLIENT_RATEF.new"
-    awk -v LSE="$LSE" -v N4F="$N4F" -v N6F="$N6F" -v NFTF="$NFTF" -v TCF="$TCF" -v MAPIN="$MAPIN" \
-      -v STATEIN="$CSIN" -v TOTALIN="$TOTIN" -v RATEIN="$RIN" \
-      -v STATEF="$CLIENT_STATE" -v TOTALF="$TOTALF" -v RATEF="$CLIENT_RATEF" -v NOWS="$NOW" '
-      function stripz(g){while(length(g)>1&&substr(g,1,1)=="0")g=substr(g,2);return g}
-      function canon(v,  p,h,t,hn,tn,i,g,out){
-        v=tolower(v)
-        if(v~/::/){split(v,p,"::");hn=0;tn=0
-          if(p[1]!="")hn=split(p[1],h,":")
-          if(p[2]!="")tn=split(p[2],t,":")
-          for(i=1;i<=hn;i++)g[i]=h[i]
-          for(i=1;i<=8-hn-tn;i++)g[hn+i]="0"
-          for(i=1;i<=tn;i++)g[8-tn+i]=t[i]
-        } else split(v,g,":")
-        out="";for(i=1;i<=8;i++){if(i>1)out=out":";out=out stripz(g[i])}
-        return out
-      }
-      FILENAME==LSE && LSE!="/dev/null"{
-        if($3!="" && index($2,":")>0 && !($3 in macof))macof[$3]=$2
-        next
-      }
-      (FILENAME==N4F||FILENAME==N6F) && FILENAME!="/dev/null"{
-        ip=$1;mac=""
-        for(i=2;i<NF;i++){if($i=="lladdr"&&mac=="")mac=$(i+1)}
-        if(ip==""||mac==""||mac=="00:00:00:00:00:00")next
-        if($NF!="REACHABLE"&&$NF!="DELAY"&&$NF!="PROBE"&&$NF!="STALE")next
-        if(index(ip,":")){if(substr(ip,1,5)=="fe80:")next;ip=canon(ip)}
-        if(!(ip in macof))macof[ip]=mac
-        next
-      }
-      FILENAME==STATEIN && STATEIN!="/dev/null"{
-        if($1~/^ts=/){lastts=substr($1,4)+0;next}
-        if($1~/^src=/){lastsrc=substr($1,5);next}
-        split($0,a,"|");if(a[1]!=""){lup[a[1]]=a[2]+0;ldn[a[1]]=a[3]+0}
-        next
-      }
-      FILENAME==TOTALIN && TOTALIN!="/dev/null"{
-        split($0,a,"|");if(a[1]!=""){crx[a[1]]=a[2]+0;ctx[a[1]]=a[3]+0}
-        next
-      }
-      FILENAME==RATEIN && RATEIN!="/dev/null"{
-        split($0,a,"|")
-        if(a[1]!=""){
-          wrts[a[1]]=a[2]+0;wrx[a[1]]=a[3]+0;wtx[a[1]]=a[4]+0
-          wrr[a[1]]=a[5]+0;wrt[a[1]]=a[6]+0
-        }
-        next
-      }
-      FILENAME==NFTF && NFTF!="/dev/null"{
-        if($0~/^===ul/){sec="ul";next}
-        for(i=1;i<=NF;i++){
-          if($i=="counter" && i>1){
-            ip=$(i-1); gsub(/[{},]/,"",ip)
-            if(ip==""||ip=="elements"||ip=="="||ip=="{")continue
-            b=0
-            for(j=i;j<NF;j++) if($(j)=="bytes"){b=$(j+1)+0;break}
-            if(index(ip,":"))ip=canon(ip)
-            up[ip]+=b
-            seenip[ip]=1
-          }
-        }
-        next
-      }
-      FILENAME==MAPIN && MAPIN!="/dev/null"{
-        split($0,a,"|")
-        if(a[1]!=""&&a[2]!=""&&a[3]!=""&&a[4]!=""&&a[5]!="")tcip[a[1]"|"a[2]"|"a[3]"::"a[4]]=a[5]
-        next
-      }
-      FILENAME==TCF && TCF!="/dev/null"{
-        if($1=="===dev"){tcdev=$2;fam="";cur="";next}
-        if($1=="filter"&&$2=="protocol"){fam=($3=="ipv6")?"6":"4";cur=""}
-        for(i=1;i<NF;i++)if($i=="fh")cur=tcdev"|"fam"|"$(i+1)
-        if($1=="Sent"&&cur!=""){b=$2+0;if(b>tc[cur])tc[cur]=b}
-        next
-      }
-      END{
-        have_state=(lastts+0)>0 && lastsrc=="tcegress"
-        for(k in tc)if(k in tcip){ip=tcip[k];if(tc[k]>dn[ip])dn[ip]=tc[k];seenip[ip]=1}
-        if(have_state){
-          for(ip in seenip){
-            m=macof[ip]; if(m=="")continue
-            du=up[ip]-(lup[ip]+0); if(du<0)du=up[ip]+0
-            dd=dn[ip]-(ldn[ip]+0); if(dd<0)dd=dn[ip]+0
-            crx[m]+=dd;ctx[m]+=du
-          }
-        }
-        for(m in crx)print m "|" crx[m]+0 "|" ctx[m]+0 > TOTALF ".new"
-        close(TOTALF ".new")
-        print "ts=" NOWS > STATEF ".new"
-        print "src=tcegress" > STATEF ".new"
-        for(ip in seenip)print ip "|" up[ip]+0 "|" dn[ip]+0 > STATEF ".new"
-        close(STATEF ".new")
-        for(m in crx){
-          if(!(m in wrts)){
-            print m "|" NOWS "|" crx[m]+0 "|" ctx[m]+0 "|0|0" > RATEF ".new"
-          } else {
-            wdtd=NOWS-(wrts[m]+0)
-            if(wdtd>=6){
-              wdrx=crx[m]-(wrx[m]+0);if(wdrx<0)wdrx=0
-              wdtx=ctx[m]-(wtx[m]+0);if(wdtx<0)wdtx=0
-              wrrate=0;wtrate=0
-              if(wdtd>0){wrrate=int(wdrx/wdtd);wtrate=int(wdtx/wdtd)}
-              print m "|" NOWS "|" crx[m]+0 "|" ctx[m]+0 "|" wrrate "|" wtrate > RATEF ".new"
-            } else {
-              print m "|" wrts[m]+0 "|" wrx[m]+0 "|" wtx[m]+0 "|" wrr[m]+0 "|" wrt[m]+0 > RATEF ".new"
-            }
-          }
-        }
-        close(RATEF ".new")
-      }
-      ' "$LSE" "$N4F" "$N6F" "$NFTF" "$TCF" "$MAPIN" "$CSIN" "$TOTIN" "$RIN" 2>/dev/null
-    [ -s "$TOTALF.new" ] && mv -f "$TOTALF.new" "$TOTALF" 2>/dev/null
-    [ -s "$CLIENT_STATE.new" ] && mv -f "$CLIENT_STATE.new" "$CLIENT_STATE" 2>/dev/null
-    [ -s "$CLIENT_RATEF.new" ] && mv -f "$CLIENT_RATEF.new" "$CLIENT_RATEF" 2>/dev/null
-    if [ "$TC_REBUILT" = 1 ]; then
-        if _sm_tc_rebuild; then
-            awk -F'|' 'BEGIN{OFS="|"} /^ts=/{print;next} /^src=/{print "src=tcegress";next} NF>=3{print $1,$2,0}' "$CLIENT_STATE" > "$CLIENT_STATE.new"
-            [ -s "$CLIENT_STATE.new" ] && mv -f "$CLIENT_STATE.new" "$CLIENT_STATE"
-        fi
-    fi
-    rm -f "$N4F" "$N6F" "$NFTF" "$TCF" "$MAPL" "$TC_DESIRED.new" "$TC_DESIRED.clients" "$TC_DESIRED.clients.new" \
-        "$TC_SRC_MARK.new" "$TOTALF.new" "$CLIENT_STATE.new" "$CLIENT_RATEF.new" "$TC_MAP.new"
-    return 0
 }
 
 # ===== live 实时端点（v4.50）=====
@@ -1361,15 +652,11 @@ _sm_now_fan() {
     echo ""
 }
 _sm_fan_rpm_now=$(_sm_now_fan)
-_qs_accumulate=$(echo "$QUERY_STRING" | sed -n 's/^accumulate=\([^&]*\).*/\1/p')
-if [ -n "$_qs_accumulate" ]; then
-    # cron 每分钟调用：只累计不返回数据（客户端 nft 动态 set 差分 + sys_hist 采样 + PPPoE 记账）
-    # v4.52：月/日分类归档引擎裁撤（proto_accumulate/wan_accumulate 移除——PPE 硬转发下
-    #       分类计数不可信、月流量卡已删）；分类种子照旧维护 nft set 生态
+_qs_syssample=$(echo "$QUERY_STRING" | sed -n 's/^syssample=\([^&]*\).*/\1/p')
+if [ -n "$_qs_syssample" ]; then
+    # cron 每分钟调用（v4.54）：仅 sys_hist 采样（CPU 3h/24h 曲线），
+    # 记账/分类种子/PPPoE 引擎已整体裁撤，不再写账本
     sys_hist_sample
-    client_accumulate
-    _sm_sets_seed
-    _sm_pppoe_acct_tick
     echo '{"result":"ok"}'
     exit 0
 fi
@@ -1822,10 +1109,8 @@ done
 # 叠加邻居表状态：REACHABLE/DELAY/PROBE=活跃（近期有流量）、STALE=空闲（在线但静默）、
 # 无邻居条目的租约设备=离线；FAILED/INCOMPLETE 仍排除。
 # 同一设备（按 MAC）的 v4/v6 地址与 conntrack 流量合并为一行。
-# v4.11：主查询每次请求都触发持久累计（前端 2s 轮询差分需要连续新鲜的累计值；
-#        旧版 2s 节流与轮询同频导致 0/2x 速率跳变，故去掉节流，由 flock 串行化）
-CLIENT_TOTALF="$PROTO_DIR/client-total-$(date +%F).txt"
-client_accumulate
+# v4.54：持久累计引擎裁撤——rx/tx 回退 conntrack 即时值（/tmp/adash-ct-agg 聚合缓存），
+#        前端设备速率由页面差分计算，不依赖 nft/tc 记账
 clients="[]"
 client_lines=""
 client_state=""
@@ -1846,7 +1131,7 @@ CTF=/tmp/adash-ct-agg
 # 一次 awk 扫描六个文件：租约(设备底册) -> conntrack(IP聚合) -> 当日持久累计 -> 速率缓存 -> v4/v6邻居
 # v4.52：当日累计/速率查表并入同一 awk、主机名清洗内置，循环零 spawn——
 #       原实现每客户端 11 次 grep/cut/sed 管道（25 客户端≈275 spawn，冷路径 -0.5s）
-CLIENTS=$(awk -v CTF="$CTF" -v LSE="$LSE" -v TOTALF="$CLIENT_TOTALF" -v RATEF="$CLIENT_RATEF" '
+CLIENTS=$(awk -v CTF="$CTF" -v LSE="$LSE" -v TOTALF=/dev/null -v RATEF=/dev/null '
 function stripz(g){while(length(g)>1&&substr(g,1,1)=="0")g=substr(g,2);return g}
 function canon(v,  p,h,t,hn,tn,i,g,out){
   v=tolower(v)
@@ -1958,7 +1243,7 @@ END{
     gsub(/["\\<>]/,"",nm)
     printf "%s|%s|%s|%s|%s|%s|%d|%d|%d|%d|%d\n",nm,ip,m,st,ver,v6,totconn[m]+0,rx,tx,rr,rt
   }
-}' "$LSE" "$CTF" "$CLIENT_TOTALF" "$CLIENT_RATEF" "$TMPL4" "$TMPL6" 2>/dev/null)
+}' "$LSE" "$CTF" /dev/null /dev/null "$TMPL4" "$TMPL6" 2>/dev/null)
 
 # v4.52：awk 已合并累计/速率查表与主机名清洗，循环只做字符串拼接（零 spawn）
 while IFS='|' read -r cname cip cmac cst cver cv6 cconn crx ctx crxr ctxr; do
