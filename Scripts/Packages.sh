@@ -414,6 +414,19 @@ WRT_ROOT=$PWD
         && echo "fanctl Makefile syntax: OK" \
         || { echo "fanctl Makefile syntax FAILED:"; head -5 /tmp/fanctl_syntax.err; }
 
+#===luci-app-emmc-status（eMMC 体检：寿命/Pre EOL/链路/分区 + 阈值告警）：自编组件独立成包（2026-12-11）===
+EMMC_DIR="./package/bcyyt/luci-app-emmc-status"
+mkdir -p "$EMMC_DIR/files"
+cp "$GITHUB_WORKSPACE/Scripts/inject/emmc-status.Makefile" "$EMMC_DIR/Makefile"
+for ef in emmc-info emmc-alert emmc-config emmc-uci-defaults emmc-view.js emmc-menu.json emmc-acl.json; do
+        cp "$GITHUB_WORKSPACE/Scripts/$ef" "$EMMC_DIR/files/$ef" || echo "emmc-status: $ef missing"
+done
+chmod +x "$EMMC_DIR/files/emmc-info" "$EMMC_DIR/files/emmc-alert" "$EMMC_DIR/files/emmc-uci-defaults"
+#语法自检（包目录内执行）
+(cd "$EMMC_DIR" && make --no-print-directory -f Makefile TOPDIR="$WRT_ROOT" INCLUDE_DIR="$WRT_ROOT/include" -n >/dev/null 2>/tmp/emmc_syntax.err) \
+        && echo "emmc-status Makefile syntax: OK" \
+        || { echo "emmc-status Makefile syntax FAILED:"; head -5 /tmp/emmc_syntax.err; }
+
 #===ledctl（SBE1V1K RGB 状态灯效，2026-12-05）：开机=蓝(内核)/有网=绿/无网=黄/升级=三色交替/故障=红(内核)===
 LEDCTL_DIR="./package/bcyyt/ledctl"
 mkdir -p "$LEDCTL_DIR/files"

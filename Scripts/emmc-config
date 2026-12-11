@@ -1,0 +1,6 @@
+config monitor 'main'
+	option enabled '1'
+	option interval '6'
+	option life_threshold '50'
+	option part_threshold '85'
+	option webhook ''

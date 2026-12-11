@@ -1,0 +1,141 @@
+#!/bin/sh
+# eMMC 体检：健康度 / 设备身份 / 性能链路 / 可靠性 / 分区 —— 供 LuCI 页面调用
+DEV=/dev/mmcblk0
+SYS=/sys/block/mmcblk0
+D=$SYS/device
+DBG=/sys/kernel/debug/mmc0
+
+hex2dec() { printf '%d' "0x$1" 2>/dev/null || echo 0; }
+g() { cat "$1" 2>/dev/null; }
+
+# ---------- 设备身份 ----------
+name=$(g "$D/name"); [ -z "$name" ] && name="eMMC"
+manfid=$(g "$D/manfid"); oemid=$(g "$D/oemid")
+serial=$(g "$D/serial"); date=$(g "$D/date")
+prv=$(g "$D/prv"); fwrev=$(g "$D/fwrev"); hwrev=$(g "$D/hwrev")
+revhex=$(g "$D/rev")
+size_sec=$(g "$SYS/size"); [ -z "$size_sec" ] && size_sec=0
+cap_mb=$(( size_sec * 512 / 1048576 ))
+case "$(hex2dec "${revhex#0x}")" in
+	8) ext_rev="5.1 (rev 1.8)" ;;
+	7) ext_rev="5.0 (rev 1.7)" ;;
+	6) ext_rev="4.5 (rev 1.6)" ;;
+	5) ext_rev="4.4 (rev 1.5)" ;;
+	*) ext_rev="rev ${revhex}" ;;
+esac
+
+# ---------- 健康度（直接读 sysfs，不依赖 mmc-utils） ----------
+lt=$(g "$D/life_time")
+life_a_raw=$(echo "$lt" | awk '{print $1}'); life_b_raw=$(echo "$lt" | awk '{print $2}')
+eol_raw=$(g "$D/pre_eol_info")
+[ -z "$life_a_raw" ] && life_a_raw=0x00
+[ -z "$life_b_raw" ] && life_b_raw=0x00
+[ -z "$eol_raw" ] && eol_raw=0x00
+life_a=$(hex2dec "${life_a_raw#0x}"); life_b=$(hex2dec "${life_b_raw#0x}")
+eol=$(hex2dec "${eol_raw#0x}")
+
+case "$eol" in 0) eol_txt="未定义";; 1) eol_txt="正常";; 2) eol_txt="预警";; 3) eol_txt="紧急";; *) eol_txt="未知";; esac
+pct_a=$(( (life_a - 1) * 10 )); [ "$pct_a" -lt 0 ] && pct_a=0
+pct_b=$(( (life_b - 1) * 10 )); [ "$pct_b" -lt 0 ] && pct_b=0
+[ "$life_b" -eq 0 ] && pct_b=0
+
+if [ "$eol" -ge 3 ] || [ "$life_a" -ge 9 ]; then
+	level="紧急"; sugg="eMMC 接近寿命终点，请立即备份并准备更换。"
+elif [ "$eol" -eq 2 ] || [ "$life_a" -ge 7 ]; then
+	level="注意"; sugg="eMMC 已有明显磨损，建议减少写入并定期备份。"
+elif [ "$life_a" -ge 4 ]; then
+	level="良好"; sugg="eMMC 有一定磨损，目前使用正常。"
+else
+	level="正常"; sugg="当前 eMMC 状态正常，建议保持定期备份。"
+fi
+
+# ---------- EXT_CSD 特性 ----------
+ext=$(mmc extcsd read "$DEV" 2>/dev/null)
+pick() { echo "$ext" | awk -v k="$1" '$0 ~ k {print $NF; exit}' | tr -d ']'; }
+cache_raw=$(pick CACHE_CTRL); [ -z "$cache_raw" ] && cache_raw="0x00"
+cache_sz=$(echo "$ext" | awk '/CACHE_SIZE/ {print $5; exit}' | tr -d ']')
+cache_bar=$(pick BARRIER_CTRL); [ -z "$cache_bar" ] && cache_bar="0x00"
+bkops=$(pick BKOPS_EN); [ -z "$bkops" ] && bkops="0x00"
+pon=$(pick POWER_OFF_NOTIFICATION); [ -z "$pon" ] && pon="0x00"
+rel_set=$(pick WR_REL_SET); [ -z "$rel_set" ] && rel_set="0x00"
+rel_wr=$(pick REL_WR_SEC_C); [ -z "$rel_wr" ] && rel_wr="0x00"
+sec_rm=$(pick SECURE_REMOVAL_TYPE); [ -z "$sec_rm" ] && sec_rm="0x00"
+hpi=$(pick HPI_MGMT); [ -z "$hpi" ] && hpi="0x00"
+ffu=$(g "$D/ffu_capable"); [ -z "$ffu" ] && ffu=0
+strobe=$(pick STROBE_SUPPORT); [ -z "$strobe" ] && strobe="0x00"
+cmdq_en=$(g "$D/cmdq_en"); [ -z "$cmdq_en" ] && cmdq_en=0
+cmdq_dep=$(pick CMDQ_DEPTH); [ -z "$cmdq_dep" ] && cmdq_dep="0"
+boot_mult=$(pick BOOT_SIZE_MULTI); [ -z "$boot_mult" ] && boot_mult="0x00"
+boot_cfg=$(pick PARTITION_CONFIG); [ -z "$boot_cfg" ] && boot_cfg="0x00"
+rpmb_mult=$(g "$D/raw_rpmb_size_mult"); [ -z "$rpmb_mult" ] && rpmb_mult="0x00"
+part_done=$(pick PARTITION_SETTING_COMPLETED); [ -z "$part_done" ] && part_done="0x00"
+
+# Boot 分区容量 = 128 KB × BOOT_SIZE_MULT
+bm=$(hex2dec "${boot_mult#0x}")
+boot_mb=$(( bm * 128 / 1024 ))
+rm2=$(hex2dec "${rpmb_mult#0x}")
+rpmb_mb=$(( rm2 * 128 / 1024 ))
+
+onoff() { [ "$1" = "0x00" ] && echo "关闭" || echo "开启"; }
+
+# 擦除块
+erase_kb=$(( $(g "$D/erase_size" 2>/dev/null || echo 0) / 1024 ))
+pref_mb=$(( $(g "$D/preferred_erase_size" 2>/dev/null || echo 0) / 1048576 ))
+wp_mb=$(( $(g "$D/wp_grp_size" 2>/dev/null || echo 0) / 1048576 ))
+
+# ---------- 链路 ----------
+ios=$(cat "$DBG/ios" 2>/dev/null)
+clock=$(echo "$ios" | awk -F: '/^clock/{print $1}' | head -1)
+clock=$(echo "$ios" | sed -n 's/^clock:[[:space:]]*\([0-9]*\).*/\1/p')
+act_clock=$(echo "$ios" | sed -n 's/^actual clock:[[:space:]]*\([0-9]*\).*/\1/p')
+bus=$(echo "$ios" | sed -n 's/^bus width:.*(\([0-9]*\) bits.*/\1/p')
+timing=$(echo "$ios" | sed -n 's/^timing spec:.*(\(.*\)).*/\1/p')
+volt=$(echo "$ios" | sed -n 's/^signal voltage:.*(\(.*\) V).*/\1/p')
+drive=$(echo "$ios" | sed -n 's/^driver type:.*type \([A-Z]\).*/\1/p')
+[ -z "$clock" ] && clock=0
+[ -z "$bus" ] && bus=0
+clock_mhz=$(( clock / 1000000 ))
+act_mhz=$(echo "$act_clock" | awk '{printf "%.1f", $1/1000000}')
+
+# ---------- 分区 ----------
+parts=""; first=1; hidden=0
+for n in $(ls "$SYS" 2>/dev/null | grep '^mmcblk0p' | sed 's/mmcblk0p//' | sort -n | sed 's/^/mmcblk0p/'); do
+	d="$SYS/$n"
+	[ -e "$d/size" ] || continue
+	p="$n"
+	psz=$(cat "$d/size" 2>/dev/null || echo 0)
+	pmb=$(( psz * 512 / 1048576 ))
+	mnt=$(awk -v dev="/dev/$p" '$1==dev {print $2; exit}' /proc/mounts)
+	fst=$(awk -v dev="/dev/$p" '$1==dev {print $3; exit}' /proc/mounts)
+	[ -z "$fst" ] && fst="—"
+	pused=0; ppct=0
+	[ -z "$mnt" ] || {
+		set -- $(df -k "$mnt" 2>/dev/null | tail -1)
+		[ -n "$3" ] && pused=$(( $3 / 1024 ))
+		[ -n "$5" ] && ppct=$(echo "$5" | tr -d '%')
+	}
+	if [ "$pmb" -eq 0 ] && [ -z "$mnt" ]; then hidden=$(( hidden + 1 )); continue; fi
+	[ $first -eq 1 ] || parts="$parts,"
+	first=0
+	if [ "$fst" = "squashfs" ]; then ro=true; else ro=false; fi
+	parts="$parts{\"name\":\"$p\",\"size\":$pmb,\"used\":$pused,\"pct\":$ppct,\"mount\":\"$mnt\",\"fs\":\"$fst\",\"ro\":$ro}"
+done
+
+# ---------- 运行时间 ----------
+up=$(awk '{printf "%d", $1/60}' /proc/uptime)
+
+cat <<EOF
+{"ok":true,"device":"$DEV","name":"$name","manfid":"$manfid","oemid":"$oemid",
+"serial":"$serial","date":"$date","prv":"$prv","fwrev":"$fwrev","hwrev":"$hwrev","ext_rev":"$ext_rev",
+"capacity":$cap_mb,"erase_kb":$erase_kb,"pref_mb":$pref_mb,"wp_mb":$wp_mb,
+"life_a_raw":"$life_a_raw","life_a":$life_a,"life_a_pct":$pct_a,
+"life_b_raw":"$life_b_raw","life_b":$life_b,"life_b_pct":$pct_b,
+"eol_raw":"$eol_raw","eol_txt":"$eol_txt","level":"$level","sugg":"$sugg",
+"cache":"$cache_raw","cache_sz":"$cache_sz","cache_bar":"$cache_bar","bkops":"$bkops","pon":"$pon",
+"rel_set":"$rel_set","rel_wr":"$rel_wr","sec_rm":"$sec_rm","hpi":"$hpi",
+"ffu":$ffu,"strobe":"$strobe","cmdq_en":$cmdq_en,"cmdq_dep":"$cmdq_dep",
+"boot_mb":$boot_mb,"boot_cfg":"$boot_cfg","rpmb_mb":$rpmb_mb,"part_done":"$part_done",
+"clock":$clock,"clock_mhz":$clock_mhz,"act_mhz":"$act_mhz","bus":$bus,
+"timing":"$timing","volt":"$volt","drive":"$drive",
+"up_min":$up,"hidden":$hidden,"parts":[$parts]}
+EOF

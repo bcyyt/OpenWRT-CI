@@ -10,7 +10,6 @@ CONFIG_PACKAGE_luci-app-natfrp=y
 CONFIG_PACKAGE_luci-app-syskeep=y
 CONFIG_PACKAGE_luci-app-statusfw=y
 CONFIG_PACKAGE_luci-app-autoreboot=y
-CONFIG_PACKAGE_luci-app-mini-diskmanager=y
 CONFIG_PACKAGE_luci-app-partexp=y
 CONFIG_PACKAGE_luci-app-upnp=y
 #删除插件

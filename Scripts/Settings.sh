@@ -293,6 +293,9 @@ case "$WRT_CONFIG" in
         # ledctl（2026-12-05）：SBE1V1K RGB 状态灯效（有网绿/无网黄/升级三色交替），
         # 非 SBE1V1K 无 RGB 灯 sysfs 时守护自动退出
         echo "CONFIG_PACKAGE_ledctl=y" >> ./.config
+        # luci-app-emmc-status（2026-12-11）：eMMC 体检 + 阈值告警（Packages.sh 组装），
+        # 依赖 sysfs/debugfs 读取，无 eMMC 机型页面会提示读取失败，不影响其它功能
+        echo "CONFIG_PACKAGE_luci-app-emmc-status=y" >> ./.config
         # 2026-11-18: daed 全面接管代理，openclash 移出固件（运行时也可 apk del）
         ;;
   MEDIATEK-S20P-*)
@@ -319,6 +322,9 @@ case "$WRT_CONFIG" in
         echo "CONFIG_PACKAGE_luci-app-fanctl=y" >> ./.config
         # ledctl（2026-12-05）：RGB 状态灯效，WIFI-NO 主力线必编
         echo "CONFIG_PACKAGE_ledctl=y" >> ./.config
+        # luci-app-emmc-status（2026-12-11）：eMMC 体检 + 阈值告警（Packages.sh 组装），
+        # 依赖 sysfs/debugfs 读取，无 eMMC 机型页面会提示读取失败，不影响其它功能
+        echo "CONFIG_PACKAGE_luci-app-emmc-status=y" >> ./.config
         #设备定义剥无线包：ath12k 固件 blob + 校准数据。
         #DEVICE_PACKAGES 是镜像级依赖，config 负选项拦不住，必须改 .mk；
         #保留风扇/LED/RTL8261 万兆 PHY 四件套
@@ -381,6 +387,9 @@ case "$WRT_CONFIG" in
   IPQ95XX-FWX)
         echo "CONFIG_PACKAGE_luci-app-fanctl=y" >> ./.config
         echo "CONFIG_PACKAGE_ledctl=y" >> ./.config
+        # luci-app-emmc-status（2026-12-11）：eMMC 体检 + 阈值告警（Packages.sh 组装），
+        # 依赖 sysfs/debugfs 读取，无 eMMC 机型页面会提示读取失败，不影响其它功能
+        echo "CONFIG_PACKAGE_luci-app-emmc-status=y" >> ./.config
         ;;
 esac
 

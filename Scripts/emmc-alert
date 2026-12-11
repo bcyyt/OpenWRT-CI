@@ -1,0 +1,122 @@
+#!/bin/sh
+# eMMC 告警：按阈值检查健康度与分区占用，状态变化时才发通知（不周期性写 flash）
+#   emmc-alert            定时检查（由 cron 调用）
+#   emmc-alert --status   输出状态 JSON（LuCI 用，不发通知）
+#   emmc-alert --test     发送测试告警
+DEV=/dev/mmcblk0
+SYS=/sys/block/mmcblk0
+D=$SYS/device
+ST=/tmp/emmc-monitor
+mkdir -p "$ST" 2>/dev/null
+
+hex2dec() { printf '%d' "0x$1" 2>/dev/null || echo 0; }
+cfg() { uci -q get "emmc-monitor.@monitor[0].$1"; }
+
+enabled=$(cfg enabled); [ "$enabled" = "1" ] || enabled=0
+interval=$(cfg interval); case "$interval" in ''|*[!0-9]*) interval=6 ;; esac
+life_th=$(cfg life_threshold); case "$life_th" in ''|*[!0-9]*) life_th=50 ;; esac
+part_th=$(cfg part_threshold); case "$part_th" in ''|*[!0-9]*) part_th=85 ;; esac
+hook=$(cfg webhook)
+
+# ---------- 采集 ----------
+lt=$(cat "$D/life_time" 2>/dev/null)
+life_a=$(hex2dec "$(echo "$lt" | awk '{print $1}' | sed 's/^0x//')")
+[ -z "$life_a" ] && life_a=0
+eol=$(hex2dec "$(cat "$D/pre_eol_info" 2>/dev/null | sed 's/^0x//')")
+[ -z "$eol" ] && eol=0
+pct=$(( (life_a - 1) * 10 )); [ "$pct" -lt 0 ] && pct=0
+[ "$life_a" -eq 0 ] && pct=0
+
+# 已挂载可写分区中的最高占用
+maxpct=0; maxpart=""
+for n in $(ls "$SYS" 2>/dev/null | grep '^mmcblk0p' | sed 's/mmcblk0p//' | sort -n | sed 's/^/mmcblk0p/'); do
+	[ -e "$SYS/$n/size" ] || continue
+	mnt=$(awk -v dev="/dev/$n" '$1==dev {print $2; exit}' /proc/mounts)
+	[ -z "$mnt" ] && continue
+	fst=$(awk -v dev="/dev/$n" '$1==dev {print $3; exit}' /proc/mounts)
+	case "$fst" in squashfs|romfs|cramfs|vfat) continue ;; esac
+	p=$(df -k "$mnt" 2>/dev/null | tail -1 | awk '{print $5}' | tr -d '%')
+	case "$p" in ''|*[!0-9]*) continue ;; esac
+	[ "$p" -gt "$maxpct" ] && { maxpct=$p; maxpart=$n; }
+done
+
+# ---------- 判定 ----------
+level="正常"; msg="eMMC 状态正常"
+if [ "$eol" -ge 3 ]; then
+	level="紧急"; msg="eMMC Pre EOL 紧急（预留块即将耗尽）"
+elif [ "$pct" -ge "$life_th" ]; then
+	level="预警"; msg="eMMC 寿命已用约 ${pct}%，超过阈值 ${life_th}%"
+elif [ "$eol" -eq 2 ]; then
+	level="预警"; msg="eMMC Pre EOL 预警（预留块已消耗 80%）"
+elif [ "$maxpct" -ge "$part_th" ]; then
+	level="提示"; msg="分区 ${maxpart} 已用 ${maxpct}%，超过阈值 ${part_th}%"
+fi
+
+now=$(date +%s)
+last=$(cat "$ST/last" 2>/dev/null)
+[ -z "$last" ] && last=0
+last_alert=$(cat "$ST/last_alert" 2>/dev/null)
+[ -z "$last_alert" ] && last_alert=0
+
+send() {
+	[ -n "$hook" ] || return 1
+	curl -s -m 10 -X POST -H 'Content-Type: application/json' \
+		-d "{\"title\":\"路由器 eMMC 告警\",\"text\":\"$1\",\"level\":\"$level\",\"time\":\"$(date '+%F %T')\"}" \
+		"$hook" >/dev/null 2>&1
+}
+
+case "$1" in
+	--set)
+		shift
+		for kv in "$@"; do
+			k=${kv%%=*}; v=${kv#*=}
+			case "$k" in
+				enabled|interval|life_threshold|part_threshold|webhook)
+					uci -q set "emmc-monitor.@monitor[0].$k=$v" || exit 1 ;;
+			esac
+		done
+		uci -q commit emmc-monitor || exit 1
+		echo '{"ok":true,"message":"已保存"}'
+		exit 0
+		;;
+	--test)
+		msg="这是一条测试告警，用于验证通知渠道是否可用。"
+		if send "$msg"; then
+			echo '{"ok":true,"sent":true,"message":"测试告警已发送"}'
+		else
+			echo '{"ok":false,"sent":false,"message":"未配置 Webhook 或发送失败"}'
+		fi
+		exit 0
+		;;
+	--status)
+		if [ "$last" = "0" ]; then last_h=-1; else last_h=$(( (now - last) / 60 )); fi
+		echo "{\"ok\":true,\"enabled\":$enabled,\"interval\":$interval,\"life_th\":$life_th,\"part_th\":$part_th,"
+		echo "\"hook\":$( [ -n "$hook" ] && echo true || echo false ),\"webhook\":\"$hook\",\"level\":\"$level\",\"message\":\"$msg\","
+		echo "\"life_pct\":$pct,\"eol\":\"$eol\",\"maxpct\":$maxpct,\"maxpart\":\"$maxpart\","
+		echo "\"checked_min\":$last_h,\"last_alert\":\"$last_alert\",\"armed\":$([ -f "$ST/armed" ] && echo true || echo false )}"
+		exit 0
+		;;
+esac
+
+# ---------- cron 检查路径 ----------
+[ "$enabled" = "1" ] || exit 0
+
+# 间隔未到则跳过（cron 每小时调用一次）
+[ $(( now - last )) -lt $(( interval * 3600 )) ] && exit 0
+echo "$now" > "$ST/last" 2>/dev/null
+
+prev=$(cat "$ST/state" 2>/dev/null)
+state="$level|$msg"
+if [ "$state" != "$prev" ]; then
+	echo "$state" > "$ST/state" 2>/dev/null
+	logger -t emmc-monitor "$level: $msg"
+	if [ "$level" != "正常" ]; then
+		touch "$ST/armed"
+		echo "$now" > "$ST/last_alert" 2>/dev/null
+		send "$msg" && logger -t emmc-monitor "告警已推送"
+	else
+		[ -f "$ST/armed" ] && send "eMMC 状态已恢复正常" && logger -t emmc-monitor "恢复通知已推送"
+		rm -f "$ST/armed"
+	fi
+fi
+exit 0
