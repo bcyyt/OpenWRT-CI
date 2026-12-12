@@ -408,8 +408,8 @@ return view.extend({
                                                                 ((r.l.trigger === 'none' || r.l.trigger === 'default-on') ? String(r.l.brightness) : '') ].join('|');
                                                         const nxt = [ trg, (trg === 'netdev' ? r.selDev.value : ''),
                                                                 sel.slice().sort().join(','), br ].join('|');
-                                                        /* netdev 固定开启收发闪烁，无需用户配置 */
-                                                        const outModes = (trg === 'netdev') ? sel.concat([ 'tx', 'rx' ]) : sel;
+                                                        /* 只有绿灯跟收发闪烁；黄灯纯指示速率，否则两颗灯会同时闪 */
+                                                        const outModes = (trg === 'netdev' && /:green:/.test(r.l.sysfs)) ? sel.concat([ 'tx', 'rx' ]) : sel;
                                                         if (cur !== nxt) specs.push([ r.l.sysfs, trg, br, (trg === 'netdev' ? r.selDev.value : ''), outModes.join(',') ].join('|'));
                                                 });
                                                 if (bad) { say2('bad', bad); return; }
