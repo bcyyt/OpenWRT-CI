@@ -1,0 +1,41 @@
+#!/bin/sh /etc/rc.common
+# ledctl-leds: 开机按 uci（ledctl 里的 config led 段）恢复所有自定义 LED
+# 晚于 S96 的 /etc/init.d/led 应用，因此自定义设置优先生效
+START=99
+
+MODES="link_10 link_100 link_1000 link_2500 link_5000 link_10000 tx rx"
+
+start() {
+	config_load ledctl
+	config_foreach apply_led led
+}
+
+stop() {
+	return 0
+}
+
+apply_led() {
+	local cfg="$1"
+	local sysfs trigger brightness dev mode
+	config_get sysfs "$cfg" sysfs
+	config_get trigger "$cfg" trigger
+	config_get brightness "$cfg" brightness
+	config_get dev "$cfg" dev
+	config_get mode "$cfg" mode
+	[ -n "$sysfs" ] && [ -n "$trigger" ] || return 0
+	local d="/sys/class/leds/$sysfs"
+	[ -e "$d/trigger" ] || return 0
+	echo "$trigger" > "$d/trigger" 2>/dev/null
+	if [ "$trigger" = "netdev" ]; then
+		if [ -n "$dev" ]; then echo "$dev" > "$d/device_name" 2>/dev/null; fi
+		local f
+		for f in $MODES; do
+			if [ -e "$d/$f" ]; then echo 0 > "$d/$f" 2>/dev/null; fi
+		done
+		local m
+		for m in $mode; do echo 1 > "$d/$m" 2>/dev/null; done
+	elif [ "$trigger" = "none" ] || [ "$trigger" = "default-on" ]; then
+		if [ -n "$brightness" ]; then echo "$brightness" > "$d/brightness" 2>/dev/null; fi
+	fi
+	return 0
+}

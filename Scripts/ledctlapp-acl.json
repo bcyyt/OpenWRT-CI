@@ -1,0 +1,14 @@
+{
+	"luci-app-ledctl": {
+		"description": "Status LED control and eMMC health",
+		"read": {
+			"file": {
+				"/usr/libexec/ledctl-ctl": [ "exec" ]
+			},
+			"uci": [ "ledctl" ]
+		},
+		"write": {
+			"uci": [ "ledctl" ]
+		}
+	}
+}

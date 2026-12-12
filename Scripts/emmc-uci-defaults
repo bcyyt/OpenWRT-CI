@@ -1,7 +1,0 @@
-#!/bin/sh
-# 首次开机：为 eMMC 告警挂载 cron（每小时调用，脚本内部按配置的间隔决定是否真的检查）
-CRON=/etc/crontabs/root
-grep -q 'emmc-alert' "$CRON" 2>/dev/null || \
-	echo '0 * * * * /usr/libexec/emmc-alert >/dev/null 2>&1 # emmc-monitor' >> "$CRON"
-/etc/init.d/cron restart >/dev/null 2>&1
-exit 0

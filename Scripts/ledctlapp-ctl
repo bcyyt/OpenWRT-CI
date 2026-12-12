@@ -1,0 +1,464 @@
+#!/bin/sh
+# ledctl-ctl: LuCI 数据接口 —— 状态灯（ledctl）控制 + eMMC 健康
+# 用法:
+#   ledctl-ctl --status
+#   ledctl-ctl --set key=value ...      (enabled / interval / ping1 / ping2 / mmc0)
+#   ledctl-ctl --test green|yellow|red|rainbow
+#   ledctl-ctl --mmc0 on|off
+L=/sys/class/leds
+LR="$L/red:status"; LG="$L/green:status"; LB="$L/blue:status"
+LM="$L/mmc0::"
+SYS=/sys/block/mmcblk0
+D=$SYS/device
+
+hex2dec() { printf '%d' "0x$1" 2>/dev/null || echo 0; }
+g() { cat "$1" 2>/dev/null; }
+jstr() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+bri() { g "$1/brightness" 2>/dev/null | tr -d ' \n'; }
+trig() { g "$1/trigger" 2>/dev/null | sed -n 's/.*\[\([^]]*\)\].*/\1/p'; }
+
+setc() { # r g b —— 测试用，直接写三颗灯
+        echo none > "$LR/trigger" 2>/dev/null
+        echo none > "$LG/trigger" 2>/dev/null
+        echo none > "$LB/trigger" 2>/dev/null
+        echo "$1" > "$LR/brightness" 2>/dev/null
+        echo "$2" > "$LG/brightness" 2>/dev/null
+        echo "$3" > "$LB/brightness" 2>/dev/null
+}
+
+color_label() { # r g b
+        case "$1,$2,$3" in
+                0,255,0)   echo "联网正常" ;;
+                255,255,0) echo "离线" ;;
+                0,0,255)   echo "启动中（内核）" ;;
+                255,0,0)   echo "故障" ;;
+                0,0,0)     echo "熄灭" ;;
+                *)         echo "自定义" ;;
+        esac
+}
+
+apply_mmc0() { # 0/1
+        if [ "$1" = "1" ]; then
+                echo mmc0 > "$LM/trigger" 2>/dev/null
+                echo 255 > "$LM/brightness" 2>/dev/null
+        else
+                echo none > "$LM/trigger" 2>/dev/null
+                echo 0 > "$LM/brightness" 2>/dev/null
+        fi
+}
+
+# ---------------- eMMC 读取 ----------------
+read_emmc() {
+        e_name=$(g "$D/name"); [ -z "$e_name" ] && e_name="eMMC"
+        e_manfid=$(g "$D/manfid"); e_oemid=$(g "$D/oemid")
+        e_serial=$(g "$D/serial"); e_date=$(g "$D/date")
+        e_prv=$(g "$D/prv"); e_fw=$(g "$D/fwrev")
+        revhex=$(g "$D/rev")
+        size_sec=$(g "$SYS/size"); [ -z "$size_sec" ] && size_sec=0
+        e_cap=$(( size_sec * 512 / 1048576 ))
+        case "$(hex2dec "${revhex#0x}")" in
+                8) e_ext="5.1 (rev 1.8)" ;;
+                7) e_ext="5.0 (rev 1.7)" ;;
+                6) e_ext="4.5 (rev 1.6)" ;;
+                5) e_ext="4.4 (rev 1.5)" ;;
+                *) e_ext="rev ${revhex}" ;;
+        esac
+
+        lt=$(g "$D/life_time")
+        la_raw=$(echo "$lt" | awk '{print $1}'); lb_raw=$(echo "$lt" | awk '{print $2}')
+        eol_raw=$(g "$D/pre_eol_info")
+        [ -z "$la_raw" ] && la_raw=0x00
+        [ -z "$lb_raw" ] && lb_raw=0x00
+        [ -z "$eol_raw" ] && eol_raw=0x00
+        la=$(hex2dec "${la_raw#0x}"); lb=$(hex2dec "${lb_raw#0x}"); eol=$(hex2dec "${eol_raw#0x}")
+        case "$eol" in 0) e_eoltxt="未定义";; 1) e_eoltxt="正常";; 2) e_eoltxt="预警";; 3) e_eoltxt="紧急";; *) e_eoltxt="未知";; esac
+        e_lapct=$(( (la - 1) * 10 )); [ "$e_lapct" -lt 0 ] && e_lapct=0
+        e_lbpct=$(( (lb - 1) * 10 )); [ "$e_lbpct" -lt 0 ] && e_lbpct=0
+        [ "$lb" -eq 0 ] && e_lbpct=0
+
+        if [ "$eol" -ge 3 ] || [ "$la" -ge 9 ]; then e_level="紧急"
+        elif [ "$eol" -eq 2 ] || [ "$la" -ge 7 ]; then e_level="注意"
+        elif [ "$la" -ge 4 ]; then e_level="良好"
+        else e_level="正常"; fi
+        e_erase=$(( $(g "$D/erase_size" 2>/dev/null || echo 0) / 1024 ))
+}
+
+read_parts() {
+        parts=""; first=1
+        for n in $(ls "$SYS" 2>/dev/null | sed -n 's/^mmcblk0p\([0-9]\{1,\}\)$/\1/p' | sort -n); do
+                p="mmcblk0p$n"; d="$SYS/$p"
+                [ -e "$d/size" ] || continue
+                psz=$(cat "$d/size" 2>/dev/null || echo 0)
+                pmb=$(( psz * 512 / 1048576 ))
+                mnt=$(awk -v dev="/dev/$p" '$1==dev {print $2; exit}' /proc/mounts)
+                fst=$(awk -v dev="/dev/$p" '$1==dev {print $3; exit}' /proc/mounts)
+                [ -z "$fst" ] && fst="—"
+                pused=0; ppct=0
+                [ -z "$mnt" ] || {
+                        set -- $(df -k "$mnt" 2>/dev/null | tail -1)
+                        [ -n "$3" ] && pused=$(( $3 / 1024 ))
+                        [ -n "$5" ] && ppct=$(echo "$5" | tr -d '%')
+                }
+                [ "$pmb" -eq 0 ] && continue
+                [ -z "$mnt" ] && [ "$pmb" -lt 16 ] && continue
+                [ $first -eq 1 ] || parts="$parts,"
+                first=0
+                if [ "$fst" = "squashfs" ]; then ro=true; else ro=false; fi
+                parts="$parts{\"name\":\"$p\",\"size\":$pmb,\"used\":$pused,\"pct\":$ppct,\"mount\":\"$mnt\",\"fs\":\"$fst\",\"ro\":$ro}"
+        done
+        [ -z "$parts" ] && parts='[]' || parts="[$parts]"
+}
+
+# ---------------- 网口灯（uci system 的 config led 段） ----------------
+port_leds() {
+        out=""; first=1
+        for s in $(uci show system 2>/dev/null | sed -n 's/^system\.\([^.]\{1,\}\)=led$/\1/p'); do
+                sysfs=$(uci -q get "system.$s.sysfs"); [ -z "$sysfs" ] && continue
+                name=$(uci -q get "system.$s.name"); dev=$(uci -q get "system.$s.dev")
+                trig=$(uci -q get "system.$s.trigger"); mode=$(uci -q get "system.$s.mode")
+                if [ -e "/sys/class/leds/$sysfs/trigger" ]; then
+                        present=true
+                        cur=$(cat "/sys/class/leds/$sysfs/brightness" 2>/dev/null)
+                        act=$(cat "/sys/class/leds/$sysfs/trigger" 2>/dev/null | sed -n 's/.*\[\([^]]*\)\].*/\1/p')
+                else
+                        present=false; cur=""; act=""
+                fi
+                mlist=""; mfirst=1
+                for m in $mode; do
+                        [ $mfirst -eq 1 ] || mlist="$mlist,"
+                        mfirst=0; mlist="$mlist\"$m\""
+                done
+                color=$(echo "$name" | sed -n 's/.*:\([^:]*\)$/\1/p')
+                [ $first -eq 1 ] || out="$out,"
+                first=0
+                out="$out{\"section\":\"$s\",\"name\":\"$name\",\"sysfs\":\"$sysfs\",\"dev\":\"$dev\",\"trigger\":\"$trig\",\"color\":\"$color\",\"modes\":[$mlist],\"present\":$present,\"brightness\":\"$cur\",\"active\":\"$act\"}"
+        done
+        echo "$out"
+}
+
+# ---------------- 通用 LED 读写 ----------------
+LED_MODES="link_10 link_100 link_1000 link_2500 link_5000 link_10000 tx rx"
+
+sec_of() { # sysfs -> 自定义段名
+        echo "led_$(echo "$1" | sed 's/[^A-Za-z0-9]/_/g')"
+}
+
+apply_led() { # sysfs trigger [brightness] [dev] [mode]
+        d="/sys/class/leds/$1"
+        [ -e "$d/trigger" ] || return 1
+        echo "$2" > "$d/trigger" 2>/dev/null
+        if [ "$2" = "netdev" ]; then
+                if [ -n "$4" ]; then echo "$4" > "$d/device_name" 2>/dev/null; fi
+                for f in $LED_MODES; do
+                        [ -e "$d/$f" ] && echo 0 > "$d/$f" 2>/dev/null
+                done
+                for m in $5; do echo 1 > "$d/$m" 2>/dev/null; done
+        elif [ "$2" = "none" ] || [ "$2" = "default-on" ]; then
+                if [ -n "$3" ]; then echo "$3" > "$d/brightness" 2>/dev/null; fi
+        fi
+        return 0
+}
+
+# 校验一行 LED 配置：成功返回 0（可能修正 br），失败把原因打到 stdout 并返回 1
+check_led() {
+	sysfs=$1; trg=$2; br=$3; dv=$4; md=$5
+	[ -n "$sysfs" ] && [ -n "$trg" ] || { ERR_MSG="缺少 LED 名或触发器"; return 1; }
+	[ -e "/sys/class/leds/$sysfs/trigger" ] || { ERR_MSG="LED 不存在：$sysfs"; return 1; }
+	cat "/sys/class/leds/$sysfs/trigger" | tr ' ' '\n' | sed 's/\[//;s/\]//' | grep -qx "$trg" || {
+		ERR_MSG="该 LED 不支持触发器：$trg"; return 1; }
+	case "$trg" in
+		none) [ -z "$br" ] && br=0 ;;
+		default-on) [ -z "$br" ] && br=255 ;;
+		netdev)
+			[ -n "$dv" ] || { ERR_MSG="跟随网口需要指定网口"; return 1; }
+			[ -e "/sys/class/net/$dv" ] || { ERR_MSG="网口不存在：$dv"; return 1; }
+			for m in $(echo "$md" | tr ',' ' '); do
+				case "$m" in link_10|link_100|link_1000|link_2500|link_5000|link_10000|tx|rx) ;;
+					*) ERR_MSG="非法点亮条件：$m"; return 1 ;; esac
+			done ;;
+		*) br="" ;;
+	esac
+	if [ -n "$br" ]; then
+		case "$br" in ''|*[!0-9]*) ERR_MSG="亮度必须是整数"; return 1 ;; esac
+		maxb=$(cat "/sys/class/leds/$sysfs/max_brightness" 2>/dev/null)
+		[ "$br" -le "${maxb:-255}" ] || { ERR_MSG="亮度超过上限 ${maxb:-255}"; return 1; }
+	fi
+	return 0
+}
+
+# 应用到 sysfs 并写入 uci（不 commit，便于批量提交）
+stage_led() {
+	apply_led "$sysfs" "$trg" "$br" "$dv" "$(echo "$md" | tr ',' ' ')" || { ERR_MSG="应用失败：$sysfs"; return 1; }
+	s=$(sec_of "$sysfs")
+	uci -q delete "ledctl.$s" 2>/dev/null
+	uci set "ledctl.$s=led"
+	uci set "ledctl.$s.sysfs=$sysfs"
+	uci set "ledctl.$s.trigger=$trg"
+	[ -n "$br" ] && uci set "ledctl.$s.brightness=$br"
+	[ -n "$dv" ] && uci set "ledctl.$s.dev=$dv"
+	[ -n "$md" ] && uci set "ledctl.$s.mode=$(echo "$md" | tr ',' ' ')"
+	return 0
+}
+
+leds_json() {
+        out=""; first=1
+        for d in /sys/class/leds/*; do
+                [ -e "$d/trigger" ] || continue
+                n=$(basename "$d")
+                max=$(cat "$d/max_brightness" 2>/dev/null); max=${max:-255}
+                b=$(cat "$d/brightness" 2>/dev/null); b=${b:-0}
+                t=$(cat "$d/trigger" 2>/dev/null)
+                cur=$(echo "$t" | sed -n 's/.*\[\([^]]*\)\].*/\1/p')
+                avail=$(echo "$t" | tr ' ' '\n' | sed 's/\[//;s/\]//' | grep -v '^$' | tr '\n' ' ')
+                mlist=""; mfirst=1
+                for f in $LED_MODES; do
+                        [ -e "$d/$f" ] || continue
+                        [ $mfirst -eq 1 ] || mlist="$mlist,"
+                        mfirst=0; mlist="$mlist\"$f\""
+                done
+                alist=""; afirst=1
+                for f in $LED_MODES; do
+                        [ -e "$d/$f" ] || continue
+                        [ "$(cat "$d/$f" 2>/dev/null)" = "1" ] || continue
+                        [ $afirst -eq 1 ] || alist="$alist,"
+                        afirst=0; alist="$alist\"$f\""
+                done
+                adev=$(cat "$d/device_name" 2>/dev/null)
+                src=""; csec=""
+                for s in $(uci show ledctl 2>/dev/null | sed -n 's/^ledctl\.\([^.]*\)=led$/\1/p'); do
+                        if [ "$(uci -q get "ledctl.$s.sysfs")" = "$n" ]; then src="custom"; csec="$s"; fi
+                done
+                if [ -z "$src" ]; then
+                        for s in $(uci show system 2>/dev/null | sed -n 's/^system\.\([^.]*\)=led$/\1/p'); do
+                                if [ "$(uci -q get "system.$s.sysfs")" = "$n" ]; then src="system"; csec="$s"; fi
+                        done
+                fi
+                case "$n" in red:status|green:status|blue:status) src="daemon" ;; esac
+                managed=false
+                [ "$src" = "daemon" ] && [ "$(uci -q get ledctl.led.enabled)" != "0" ] && managed=true
+                [ $first -eq 1 ] || out="$out,"
+                first=0
+                out="$out{\"sysfs\":\"$n\",\"trigger\":\"$cur\",\"brightness\":$b,\"max\":$max,\
+\"triggers\":\"$avail\",\"modes_supported\":[$mlist],\"modes_active\":[$alist],\
+\"dev\":\"$adev\",\"source\":\"$src\",\"section\":\"$csec\",\"managed\":$managed}"
+        done
+        echo "$out"
+}
+
+# ---------------- 输出 ----------------
+status_json() {
+        pid=$(pgrep -f '/usr/bin/ledctl$' 2>/dev/null | head -1)
+        [ -n "$pid" ] && s_run=true || s_run=false
+        r=$(bri "$LR"); r=${r:-0}; rg=$(bri "$LG"); rg=${rg:-0}; b=$(bri "$LB"); b=${b:-0}
+        label=$(color_label "$r" "$rg" "$b")
+        mmc_trig=$(trig "$LM")
+        if [ "$mmc_trig" = "mmc0" ] && [ "$(bri "$LM")" != "0" ]; then m_on=true; else m_on=false; fi
+        [ -e "$LM/trigger" ] && m_present=true || m_present=false
+
+        c_en=$(uci -q get ledctl.led.enabled); c_en=${c_en:-1}
+        c_iv=$(uci -q get ledctl.led.interval); c_iv=${c_iv:-10}
+        c_p1=$(uci -q get ledctl.led.ping1); c_p1=${c_p1:-223.5.5.5}
+        c_p2=$(uci -q get ledctl.led.ping2); c_p2=${c_p2:-119.29.29.29}
+        c_m0=$(uci -q get ledctl.led.mmc0); c_m0=${c_m0:-0}
+
+        read_emmc; read_parts
+        err_ext4=$(dmesg | grep -c 'EXT4-fs error' 2>/dev/null)
+        err_mmc=$(dmesg | grep -iE 'mmc[0-9]|mmcblk' | grep -iE 'error|fail|timeout|crc|corrupt' | grep -vc 'CRC32 instructions' 2>/dev/null)
+        [ -z "$err_ext4" ] && err_ext4=0
+        [ -z "$err_mmc" ] && err_mmc=0
+
+        cat <<EOF
+{"ok":true,
+ "service":{"running":$s_run,"pid":"$pid"},
+ "color":{"r":$r,"g":$rg,"b":$b,"label":"$label"},
+ "config":{"enabled":"$c_en","interval":"$c_iv","ping1":"$c_p1","ping2":"$c_p2","mmc0":"$c_m0"},
+ "mmcled":{"present":$m_present,"on":$m_on},
+ "emmc":{"present":true,"name":"$(jstr "$e_name")","manfid":"$e_manfid","oemid":"$e_oemid",
+  "serial":"$(jstr "$e_serial")","date":"$e_date","prv":"$e_prv","fwrev":"$e_fw",
+  "capacity":$e_cap,"ext_rev":"$e_ext","erase_kb":$e_erase,
+  "life_a_raw":"$la_raw","life_a":$la,"life_a_pct":$e_lapct,
+  "life_b_raw":"$lb_raw","life_b":$lb,"life_b_pct":$e_lbpct,
+  "eol_raw":"$eol_raw","eol_txt":"$e_eoltxt","level":"$e_level"},
+ "parts":$parts,
+ "ports":[$(port_leds)],
+ "leds":[$(leds_json)],
+ "ifaces":"$(ls /sys/class/net 2>/dev/null | grep -vE '^(lo|bonding_masters|dummy0)$' | tr '\n' ' ' | sed 's/ $//')",
+ "errors":{"ext4":$err_ext4,"mmc":$err_mmc}}
+EOF
+}
+
+fail() { echo "{\"ok\":false,\"message\":\"$1\"}"; exit 0; }
+
+case "$1" in
+        --status) status_json ;;
+
+        --set)
+                shift
+                [ $# -eq 0 ] && fail "未提供任何配置项"
+                applied=0
+                for kv in "$@"; do
+                        k=${kv%%=*}; v=${kv#*=}
+                        case "$k" in
+                                enabled) case "$v" in 0|1) ;; *) fail "enabled 只能为 0 或 1" ;; esac ;;
+                                interval)
+                                        case "$v" in ''|*[!0-9]*) fail "interval 必须是整数" ;; esac
+                                        [ "$v" -ge 3 ] && [ "$v" -le 120 ] || fail "interval 需在 3-120 之间" ;;
+                                ping1|ping2)
+                                        [ -n "$v" ] || fail "$k 不能为空"
+                                        case "$v" in *[!A-Za-z0-9.:_-]*) fail "$k 含非法字符" ;; esac ;;
+                                mmc0) case "$v" in 0|1) ;; *) fail "mmc0 只能为 0 或 1" ;; esac ;;
+                                *) fail "未知配置项：$k" ;;
+                        esac
+                        uci set "ledctl.led.$k=$v"
+                        applied=$((applied+1))
+                done
+                uci commit ledctl
+                [ "$(uci -q get ledctl.led.mmc0)" = "1" ] && apply_mmc0 1 || apply_mmc0 0
+                if [ "$(uci -q get ledctl.led.enabled)" = "0" ]; then
+                        /etc/init.d/ledctl stop >/dev/null 2>&1
+                        msg="已保存并停止状态灯守护（已设为停用）"
+                else
+                        /etc/init.d/ledctl restart >/dev/null 2>&1
+                        msg="已保存并重启守护，新间隔生效"
+                fi
+                echo "{\"ok\":true,\"message\":\"$msg（$applied 项）\"}"
+                ;;
+
+        --test)
+                shift
+                [ $# -eq 0 ] && fail "未指定颜色"
+                case "$1" in
+                        green)   R=0; G=255; B=0; secs=3 ;;
+                        yellow)  R=255; G=255; B=0; secs=3 ;;
+                        red)     R=255; G=0; B=0; secs=3 ;;
+                        rainbow) R=255; G=0; B=0; secs=9 ;;
+                        *) fail "未知颜色：$1" ;;
+                esac
+                ( /etc/init.d/ledctl stop >/dev/null 2>&1
+                  if [ "$1" = "rainbow" ]; then
+                    i=0
+                    while [ $i -lt 3 ]; do
+                      setc 255 0 0; sleep 1
+                      setc 0 255 0; sleep 1
+                      setc 0 0 255; sleep 1
+                      i=$((i+1))
+                    done
+                  else
+                    setc "$R" "$G" "$B"; sleep "$secs"
+                  fi
+                  /etc/init.d/ledctl start >/dev/null 2>&1 ) >/dev/null 2>&1 &
+                echo "{\"ok\":true,\"message\":\"已暂停守护并点亮测试，约 $secs 秒后自动恢复\"}"
+                ;;
+
+        --port-set)
+                shift
+                s=$1; modes=$2
+                [ -n "$s" ] || fail "缺少灯配置名"
+                uci -q get "system.$s.sysfs" >/dev/null 2>&1 || fail "未找到灯配置：$s"
+                sysfs=$(uci -q get "system.$s.sysfs")
+                if [ "$modes" = "off" ]; then
+                        uci set "system.$s.trigger=none"
+                        uci -q delete "system.$s.mode" 2>/dev/null
+                        uci commit system
+                        echo none > "/sys/class/leds/$sysfs/trigger" 2>/dev/null
+                        echo 0 > "/sys/class/leds/$sysfs/brightness" 2>/dev/null
+                        echo "{\"ok\":true,\"message\":\"已关闭该灯（$s）\"}"
+                        exit 0
+                fi
+                [ -n "$modes" ] || fail "至少选择一个点灯条件"
+                out=""
+                for m in $(echo "$modes" | tr ',' ' '); do
+                        case "$m" in
+                                link_10000|link_5000|link_2500|link_1000|link_100|link_10|tx|rx) ;;
+                                *) fail "非法点灯条件：$m" ;;
+                        esac
+                        out="$out $m"
+                done
+                out="${out# }"
+                uci set "system.$s.mode=$out"
+                uci set "system.$s.trigger=netdev"
+                uci commit system
+                /etc/init.d/led restart >/dev/null 2>&1
+                if [ "${s%_green}" != "$s" ]; then cl="绿灯"; else cl="黄灯"; fi
+                echo "{\"ok\":true,\"message\":\"已更新 ${s}（$cl）并重载网口灯\"}"
+                ;;
+
+        --led-set)
+                shift
+                check_led "$1" "$2" "$3" "$4" "$5" || fail "$ERR_MSG"
+                stage_led || fail "$ERR_MSG"
+                uci commit ledctl
+                echo "{\"ok\":true,\"message\":\"已应用并写入开机配置（$sysfs）\"}"
+                ;;
+
+        --leds-apply)
+                shift
+                [ -n "$1" ] || fail "缺少配置内容"
+                oIFS=$IFS
+                n=0
+                err=""
+                ERR_MSG=""
+                IFS=';'
+                for spec in $1; do
+                        IFS='|'
+                        set -- $spec
+                        IFS=$oIFS
+                        check_led "$1" "$2" "$3" "$4" "$5" || { err="$ERR_MSG"; break; }
+                        stage_led || { err="$ERR_MSG"; break; }
+                        n=$((n+1))
+                done
+                IFS=$oIFS
+                [ -n "$err" ] && fail "$err"
+                uci commit ledctl
+                echo "{\"ok\":true,\"message\":\"已保存并应用 $n 颗灯\"}"
+                ;;
+
+        --led-del)
+                shift
+                sysfs=$1
+                [ -n "$sysfs" ] || fail "缺少 LED 名"
+                s=$(sec_of "$sysfs")
+                uci -q delete "ledctl.$s" 2>/dev/null
+                uci commit ledctl
+                found=false
+                for sec in $(uci show system 2>/dev/null | sed -n 's/^system\.\([^.]*\)=led$/\1/p'); do
+                        [ "$(uci -q get "system.$sec.sysfs")" = "$sysfs" ] && found=true
+                done
+                if [ "$found" = "true" ]; then
+                        /etc/init.d/led restart >/dev/null 2>&1
+                        msg="已删除自定义配置，恢复标准网口灯设置"
+                else
+                        echo none > "/sys/class/leds/$sysfs/trigger" 2>/dev/null
+                        echo 0 > "/sys/class/leds/$sysfs/brightness" 2>/dev/null
+                        msg="已删除自定义配置并熄灭该灯"
+                fi
+                echo "{\"ok\":true,\"message\":\"$msg\"}"
+                ;;
+
+        --mmc0)
+                shift
+                case "$1" in on) v=1 ;; off) v=0 ;; *) fail "用法：--mmc0 on|off" ;; esac
+                [ -e "$LM/trigger" ] || fail "该设备没有 mmc0 活动灯"
+                if [ "$v" = 1 ]; then
+                        apply_led "mmc0::" "mmc0" "255" "" ""
+                        s=$(sec_of "mmc0::")
+                        uci -q delete "ledctl.$s" 2>/dev/null
+                        uci set "ledctl.$s=led"
+                        uci set "ledctl.$s.sysfs=mmc0::"
+                        uci set "ledctl.$s.trigger=mmc0"
+                        uci set "ledctl.$s.brightness=255"
+                        uci commit ledctl
+                        stxt="开启"
+                else
+                        s=$(sec_of "mmc0::")
+                        uci -q delete "ledctl.$s" 2>/dev/null
+                        uci commit ledctl
+                        echo none > "$LM/trigger" 2>/dev/null
+                        echo 0 > "$LM/brightness" 2>/dev/null
+                        stxt="关闭"
+                fi
+                echo "{\"ok\":true,\"message\":\"eMMC 活动灯已${stxt}\"}"
+                ;;
+
+        *) echo "{\"ok\":false,\"message\":\"用法：--status | --set k=v … | --test <颜色> | --mmc0 on|off\"}" ;;
+esac
