@@ -215,3 +215,89 @@ logread | grep ra-mtu                # 应见 "RA MTU  -> 1492 (pppoe-wan)"
 - 375x400 / 360x350 键盘弹起：footer 自动隐藏、密码框可点击
 - 390x844 iPhone14：footer 可见、无重叠
 
+---
+
+## 坑7 [已修进 CI]：wan6 有 PD 前缀却无公网地址——odhcp6c 用户态 RA 转发竞态
+
+**日期**：2026-12-15（SBE1V1K / IPQ9574 + 重庆电信 PPPoE，kernel 6.18.66，
+odhcp6c 2026.06.27~10a52220-r6，实机多轮验证）
+
+**现象**：刷入 12-14 批次固件后，开机 `ifstatus wan6` 有 `ipv6-prefix`（/60 PD）、
+LAN 侧下发正常，但 `ipv6-address` 为空、WAN 无公网地址，实测持续 16 分钟不自愈；
+手动 `ifdown wan6; ifup wan6` 有时秒级恢复、有时依旧没有，且每次重拉都会换 PD
+前缀导致 LAN 重新编号。6.12 老固件每次开机都正常。
+
+**根因**（三个事实叠加，缺一不可）：
+
+1. **重庆电信 PPPoE 只下发 IA_PD，不给 IA_NA**。独立 DHCPv6 探针实测
+   `IA_NA ceef151a T1 0 T2 0`（空）、IA_PD 正常给 /60 → WAN 公网地址**只能靠
+   RA/SLAAC**（形如 `240e:…:<EUI64>/64`），没有 DHCPv6 兜底。
+2. **这台 BRAS 只应答 RS、不主动组播 RA，且应答迟到 1~3 分钟**。
+   `/proc/net/snmp6` 的 `Icmp6InRouterAdvertisements` 长时间停在个位数；
+   探针两次事件时间戳相差 113 秒。另注意 **RS 必须跳数 255**（RFC 4861），
+   自写探针未设 `IPV6_MULTICAST_HOPS` 时发出的 RS 全被 BRAS 丢弃
+   （Out 计数涨、In 不动），加上 255 后立即得到应答。
+3. **odhcp6c r6（含上游 123 号补丁）的转发条件**：`ra_process()` 仅在 RA
+   **内容有变化**时返回 true，主循环 `if (ra_updated && (bound || allow_slaac_only))`
+   才调 `dhcpv6.script` 下发。开机时 RS→RA 与 DHCPv6 绑定赛跑（DHCPv6
+   ADVERTISE 仅 7ms，RA 却迟到几分钟）：RA 先到 → 未绑定不下发；等绑定完成
+   后再来的 RA 内容重复 → 永不下发。odhcp6c 只在启动头约 10 秒发 3 次 RS，
+   之后不再补发，于是卡死。
+   123 号补丁（Tianling Shen，openwrt PR 119）把旧版"RA 新前缀 → 重启 DHCPv6
+   事务"改成"刷新绑定"，旧版靠重启等于重新下发，故老固件不踩坑。
+   **上游 openwrt/odhcp6c 无对应修复**（12-10 后仅 `3f07195`，修 ptp on-link
+   路由，无关）。
+
+**为什么爱快/华硕/ROS 不出这问题**：它们走**内核 SLAAC**，RA 由内核直接处理；
+OpenWrt 用 netifd 关闭内核 RA（`accept_ra=0`）、由 odhcp6c 用户态代收再转发，
+多了一个会丢事件的中间环节。
+
+**走过的弯路（均已实测否决并回滚）**：
+- hotplug 轮询重拉 wan6（97/wan6-ra-addr-guard）：治标，且换 PD 前缀抖动 LAN。
+- 延时 120 秒启动 wan6：135 秒后启动，PD 到手、地址依旧无 → 与"PPP 会话需要
+  稳定时间"无关，纯竞态。
+- 自编 RS 工具 + cron 定时补发：能修，但引入二进制与定时任务，违背"纯配置"目标。
+
+**修复**（纯 sysctl，零脚本零二进制，`/etc/sysctl.d/99-wan-ra.conf` 随包注入）：
+
+```
+net.ipv6.conf.default.accept_ra = 2
+net.ipv6.conf.default.accept_ra_defrtr = 0
+```
+
+- `accept_ra=2`：内核即使在 `forwarding=1` 时也处理 RA。设在 `default` 上，
+  S11sysctl 早于 network 执行，之后新建的 `pppoe-wan` **自动继承**，netifd
+  不会重置（实机重拨验证）。PPP 无 MAC 不影响 SLAAC——有 EUI-64 派生的 ifid，
+  生成的地址与 odhcp6c 路径完全一致。
+- `accept_ra_defrtr=0`：内核**不接管默认路由**，仍由 netifd/odhcp6c 管理，
+  避免与 PD 源路由冲突。PD 前缀获取、LAN 下发、`98-ra-mtu`、`99-wan6-retry`
+  全部不受影响。
+- 落点选**随包文件**而非 uci-defaults：uci-defaults 首启后不再执行，且
+  `/etc/sysctl.d` 不在 sysupgrade 保留清单，升级即丢；随包文件每次刷机都在。
+
+**验收要点**（刷新固件首开后，等 5~8 分钟——含坑4 自愈窗口 + BRAS 的 RA 迟到）：
+
+```sh
+cat /proc/sys/net/ipv6/conf/default/accept_ra        # 应为 2
+cat /proc/sys/net/ipv6/conf/pppoe-wan/accept_ra      # 应为 2（继承成功）
+cat /proc/sys/net/ipv6/conf/pppoe-wan/accept_ra_defrtr  # 应为 0
+ip -6 addr show dev pppoe-wan scope global           # 应有 240e: 全局地址
+ip -6 route show dev pppoe-wan                       # 关键：/64 前缀路由应为 proto kernel
+ping6 -c3 2400:3200::1                               # 应通
+```
+
+**判定内核路径真的生效**（而非 odhcp6c 这次侥幸赢了竞态）：看
+`ip -6 route show dev pppoe-wan` 里那条 `/64` 前缀路由的 proto——
+`proto kernel` = 内核 SLAAC 自己加的（本方案）；`proto static` = netifd 下发的。
+2026-12-15 实机重启验收为 `proto kernel metric 256 expires 258839sec`，
+且 RA 持续到达（InRA 1→2）、地址 lifetime 正常刷新，公网 ping6 0% 丢包。
+
+**已知残余风险**（如实记录，未加额外机制）：
+- 开机 3 次 RS 全丢的极端场景仍需等下一轮 RS；实测 RS 会持续外发
+  （OutRS 29→31），RA 迟到但终会到达，无需人工干预。
+- `default.accept_ra=2` 会被 `br-lan` 一并继承。`accept_ra_defrtr=0` 已挡住
+  默认路由被抢，`max_addresses=16` 封顶；实机 br-lan 仍只有一个全局地址，
+  未见副作用。家庭内网风险可忽略。
+- PPP 会话若超 3 天不断线，RA 地址到期无人续（电信一般 48~72h 强制重拨可覆盖）。
+
+> AI生成

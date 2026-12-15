@@ -675,16 +675,20 @@ chmod +x ./package/base-files/files/etc/hotplug.d/iface/98-ra-mtu
 [ -f ./package/base-files/files/etc/hotplug.d/iface/98-ra-mtu ] && \
         echo "hotplug: 98-ra-mtu 已注入（RA MTU 动态同步，坑5）"
 
-#===wan6 RA 地址兜底（2026-12-15 SBE1V1K 实机验证）===
-#盲区: odhcp6c 2026.06.27(r6, 含上游 123 补丁) 起, RA 地址仅在 DHCPv6 绑定后经
-#      dhcpv6.script 下发; 开机时 RA 常先于绑定到达, 之后周期 RA 内容不变不再触发
-#      脚本 → wan6 有 PD 前缀却无公网地址(实测开机 16 分钟无地址, 重拉 wan6 秒级
-#      恢复)。重庆电信只下发 IA_PD、不给 IA_NA, WAN 地址全靠 RA/SLAAC, 该竞态
-#      每次开机必然触发。
-#方案: 97-wan6-ra-addr-guard 随包注入——wan/wan6 ifup 后每 45s 查一次(共3轮),
-#      wan6 已 up 但 ipv6-address 为空则重拉。mkdir 原子锁防止 boot 时 wan/wan6
-#      双事件并发重拉(旧 PID 锁实测重复重拉两次, LAN 前缀被换两次)。
-cp "$GITHUB_WORKSPACE/Scripts/inject/97-wan6-ra-addr-guard" ./package/base-files/files/etc/hotplug.d/iface/97-wan6-ra-addr-guard
-chmod +x ./package/base-files/files/etc/hotplug.d/iface/97-wan6-ra-addr-guard
-[ -f ./package/base-files/files/etc/hotplug.d/iface/97-wan6-ra-addr-guard ] && \
-	echo "hotplug: 97-wan6-ra-addr-guard 已注入（wan6 RA 地址兜底）"
+#===WAN IPv6 地址交给内核 SLAAC（2026-12-15 SBE1V1K 实机验证，详 TROUBLESHOOTING.md 坑7）===
+#盲区: odhcp6c 2026.06.27(r6, 含上游 123 补丁) 起, RA 地址仅在"内容有变化且已绑定"
+#      时才经 dhcpv6.script 下发; 重庆电信 BRAS 只应答 RS、RA 迟到 1~3 分钟, 开机时
+#      RA 与 DHCPv6 绑定先后不定 → wan6 有 PD 前缀却无公网地址(实测开机 16 分钟无地址)。
+#      重庆电信只下发 IA_PD、不给 IA_NA, WAN 地址全靠 RA/SLAAC, 重拉 wan6 只是重掷
+#      骰子(时好时坏, 且会换 PD 前缀导致 LAN 重编号), 延时启动实测同样无效。
+#方案: 纯 sysctl, 不加任何脚本/二进制——default.accept_ra=2 让内核即使 forwarding=1
+#      也处理 RA, 新建的 pppoe-wan 自动继承(netifd 不会重置), 内核直接生成/刷新 WAN
+#      地址与前缀路由(实机验收: proto kernel 的 /64 路由), 与爱快等商业固件同路径,
+#      彻底绕开 odhcp6c 转发竞态。accept_ra_defrtr=0 保证默认路由仍归 netifd/odhcp6c,
+#      PD 前缀获取与 LAN 下发完全不变。
+#落点: 随包文件注入 /etc/sysctl.d/, S11sysctl 在 network 之前加载; 不用 uci-defaults
+#      (首启后不再执行, 且 /etc/sysctl.d 不在 sysupgrade 保留清单, 升级即丢)。
+mkdir -p ./package/base-files/files/etc/sysctl.d
+cp "$GITHUB_WORKSPACE/Scripts/inject/99-wan-ra.conf" ./package/base-files/files/etc/sysctl.d/99-wan-ra.conf
+[ -f ./package/base-files/files/etc/sysctl.d/99-wan-ra.conf ] && \
+	echo "sysctl: 99-wan-ra.conf 已注入（WAN IPv6 内核 SLAAC，坑7）"
