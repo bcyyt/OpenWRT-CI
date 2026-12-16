@@ -29,7 +29,7 @@ return{d:"M"+C(s3)+" "+C(l3)+"V"+C(u3)+"H"+C(r3),pts:n3.concat([[s3,u3],[r3,u3]]
 function WHe(t,e,n){
 var F=function(v,a,b){return Math.max(a,Math.min(b,v))};if(t.b<=e.t+2&&t.l>=18){var sx2=(t.l+t.r)/2,gx=sx2,rr2=Math.min(12,(e.t-t.b)/2),pts2=[[sx2,t.b]];if(Math.abs(gx-sx2)<1)return{d:"M"+C(sx2)+" "+C(t.b)+"V"+C(e.t),pts:[[sx2,t.b],[sx2,e.t]]};if(rr2>=2){var d2=sx2<gx?1:-1;return{d:"M"+C(sx2)+" "+C(t.b)+"V"+C(e.t-rr2)+"Q"+C(sx2)+" "+C(e.t)+" "+C(sx2+d2*rr2)+" "+C(e.t)+"H"+C(gx),pts:pts2.concat([[sx2,e.t-rr2],[sx2+d2*rr2,e.t],[gx,e.t]])}}return{d:"M"+C(sx2)+" "+C(t.b)+"V"+C(e.t)+"H"+C(gx),pts:pts2.concat([[sx2,e.t],[gx,e.t]])}}
 if(e.l>=t.r-2){
-if(t.cy>e.b+24){
+if(t.cy>e.b+24)return WGt(t,e);if(0){
 var s=[],l=t.r,r=t.cy,u=e.b,c=Math.min(e.l+20+14*(n||0),(e.l+e.r)/2),i=Math.min(12,r-u,c-l);
 if(i>0)return s.push([l,r]),Ct(s,c-i,r,c,r,c,r-i),s.push([c,u]),{d:"M"+C(l)+" "+C(r)+"H"+C(c-i)+"Q"+C(c)+" "+C(r)+" "+C(c)+" "+C(r-i)+"V"+C(u),pts:s};
 }
