@@ -1055,8 +1055,10 @@ class SetClient(object):
                 '_PSKCONIG' + suff: 'Y',
                 'KeyPassphrase' + suff: kp,
                 'WEPKey' + suff: kp,
-                '_InstID_PSK' + suff: (cur['psk24'] if suff == ''
-                                       else cur['psk5']),
+                # 双频分离: 2.4G 块 suff='1' 必须指回 psk24, 否则固件会把
+                # 2.4G 的 KeyPassphrase 写进 5G 的密码实例（实测密码错乱根因）
+                '_InstID_PSK' + suff: (cur['psk5'] if suff == '5'
+                                        else cur['psk24']),
                 'BeaconType' + suff: ap.get('BeaconType', ''),
                 'WEPAuthMode' + suff: ap.get('WEPAuthMode', 'SharedAuthentication'),
                 'WEPEncryptionLevel' + suff: ap.get('WEPEncryptionLevel', '40-bit'),
@@ -1080,8 +1082,10 @@ class SetClient(object):
             kp5 = encode_para(pwd5, l16, r16) if pwd5 else ''
             p.update(main_fields(ap24, essid1, kp2, 1, '1'))
             p.update(main_fields(ap5, essid5, kp5, 5, '5'))
-            if (key2 is not None and key2 != pwd2) or \
-               (key5 is not None and key5 != pwd5):
+            # pwd2/pwd5 在开头已被覆盖为本次输入, 与其比较恒 False 会导致
+            # encode 永远缺失（双频合一分支有 or pwd 兜底, 分离分支没有）。
+            # 载荷中只要有任一加密口令, 就必须带 encode 密钥对。
+            if kp2 or kp5:
                 changed = True
 
         p.update({
