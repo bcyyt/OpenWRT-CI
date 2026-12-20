@@ -24,7 +24,8 @@
 				],
 				"luci.carbon_topology": [
 					"wired",
-					"routes"
+					"routes",
+					"swlive"
 				],
 				"luci-rpc": [
 					"getDHCPLeases",

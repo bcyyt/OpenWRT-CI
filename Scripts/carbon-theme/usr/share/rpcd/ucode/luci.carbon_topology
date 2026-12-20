@@ -554,6 +554,24 @@ function extnodes() {
 const SWLIVE_MAX_DT = 120;
 let swLiveState = {};
 
+/* 64 位 ifHC 优先: 2.5G 口 32 位计数器约 14 秒即回绕, 5 秒轮询下同样会踩;
+ * 回退 32 位时按 2^32 补偿回绕。两条 walk 各一进程, 与原来开销相同。 */
+function swlive_walk(ip, comm, oid64, oid32) {
+try {
+        let p = popen(`snmpwalk -v2c -c '${comm}' -m '' -Ovq -t 1 -r 1 ${ip} ${oid64} 2>/dev/null`);
+        let out = split(trim(p.read('all') ?? ''), '\n');
+        p.close();
+        if (length(out)) return { vals: out, bits: 64 };
+} catch (e) {}
+try {
+        let p = popen(`snmpwalk -v2c -c '${comm}' -m '' -Ovq -t 1 -r 1 ${ip} ${oid32} 2>/dev/null`);
+        let out = split(trim(p.read('all') ?? ''), '\n');
+        p.close();
+        if (length(out)) return { vals: out, bits: 32 };
+} catch (e) {}
+return null;
+}
+
 function swlive_call(args) {
 try {
         let ip = (type(args?.ip) == 'string') ? args.ip : null;
@@ -573,16 +591,15 @@ try {
                 return { ports: [] };
 
         let out = { ts: time(), ports: [] };
-        let p;
 
-        /* 一条 walk 拿整列: ifInOctets(.10) 行号即端口序 */
-        p = popen(`snmpwalk -v2c -c '${comm}' -m '' -Ovq -t 1 -r 1 ${ip} 1.3.6.1.2.1.2.2.1.10 2>/dev/null`);
-        let i = split(trim(p.read('all') ?? ''), '\n');
-        p.close();
+        /* 64 位 ifHC 优先(2.5G 口 32 位计数器 14 秒即回绕); 回退 32 位 */
+        let hi = swlive_walk(ip, comm, '1.3.6.1.2.1.31.1.1.1.6', '1.3.6.1.2.1.2.2.1.10');
+        let ho = swlive_walk(ip, comm, '1.3.6.1.2.1.31.1.1.1.10', '1.3.6.1.2.1.2.2.1.16');
 
-        p = popen(`snmpwalk -v2c -c '${comm}' -m '' -Ovq -t 1 -r 1 ${ip} 1.3.6.1.2.1.2.2.1.16 2>/dev/null`);
-        let o = split(trim(p.read('all') ?? ''), '\n');
-        p.close();
+        if (!hi || !ho || hi.bits != ho.bits)
+                return { ports: [] };
+
+        let i = hi.vals, o = ho.vals, wrap = (hi.bits == 32) ? 4294967296 : 0;
 
         if (!length(i) || length(i) != length(o))
                 return { ports: [] };
@@ -603,9 +620,16 @@ try {
                 let pv = prev?.p[k];
                 let rx = null, tx = null;
 
-                if (prev && dt > 0 && pv && iv >= pv[0] && ov >= pv[1]) {
-                        rx = (iv - pv[0]) / dt;
-                        tx = (ov - pv[1]) / dt;
+                if (prev && dt > 0 && pv) {
+                        let dv = (iv >= pv[0]) ? (iv - pv[0]) : (wrap ? (wrap - pv[0] + iv) : -1);
+                        let dw = (ov >= pv[1]) ? (ov - pv[1]) : (wrap ? (wrap - pv[1] + ov) : -1);
+
+                        /* 上限 5 GB/s(40G) 过滤异常/复位后的假增量 */
+                        if (dv >= 0 && dv / dt <= 5e9)
+                                rx = dv / dt;
+
+                        if (dw >= 0 && dw / dt <= 5e9)
+                                tx = dw / dt;
                 }
 
                 push(out.ports, { i: k + 1, rx, tx });

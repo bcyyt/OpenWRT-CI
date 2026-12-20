@@ -21,6 +21,7 @@ const callDevice = rpc.declare({ object: 'network.device', method: 'status', par
 const callAllDevices = rpc.declare({ object: 'network.device', method: 'status', expect: { '': {} } });
 const callTopoWired = rpc.declare({ object: 'luci.carbon_topology', method: 'wired', expect: { '': {} }, reject: true, nobatch: true });
 const callTopoRoutes = rpc.declare({ object: 'luci.carbon_topology', method: 'routes', expect: { '': {} }, reject: true, nobatch: true });
+const callTopoSwlive = rpc.declare({ object: 'luci.carbon_topology', method: 'swlive', params: [ 'ip' ], expect: { '': {} }, reject: true, nobatch: true });
 const callNetDevs = rpc.declare({ object: 'luci-rpc', method: 'getNetworkDevices', expect: { '': {} } });
 const callLeases = rpc.declare({ object: 'luci-rpc', method: 'getDHCPLeases', expect: { '': {} } });
 const callLuciWireless = rpc.declare({ object: 'luci-rpc', method: 'getWirelessDevices', reject: true });
@@ -167,6 +168,7 @@ const provider = {
         allDevices: () => callAllDevices().then((r) => (r && typeof r === 'object' && !Array.isArray(r) && Object.keys(r).length) ? r : null),
         topologyWired: () => callTopoWired(),
         topologyRoutes: () => callTopoRoutes(),
+        topologySwlive: (ip) => callTopoSwlive(ip),
         netDevices: () => callNetDevs().then((r) => (r && typeof r === 'object' && Object.keys(r).length) ? r : null),
         leases: () => callLeases().then((r) => (r && Array.isArray(r.dhcp_leases)) ? r : null),
         wireless: () => callLuciWireless().then(parseWireless).catch(() => callWireless().then(parseWireless)),
