@@ -183,7 +183,9 @@ return view.extend({
                 });
 
                 /* ---------- 高级：逐颗 LED 自定义 ---------- */
-                const allLeds = Array.isArray(d.leds) ? d.leds : [];
+                /* 2026-12-20: 网口灯还原上游，插件不再管理/展示网口 LED */
+                const allLeds = (Array.isArray(d.leds) ? d.leds : [])
+                        .filter(function(l) { return !/^90000\.mdio-1:/.test(String(l.sysfs || '')); });
                 const ifaces = (d.ifaces || '').split(/\s+/).filter(Boolean);
                 const MODE_LABEL = {
                         link_10000: '10G', link_5000: '5G', link_2500: '2.5G', link_1000: '1000M',
@@ -198,8 +200,6 @@ return view.extend({
                                 const c = l.sysfs.split(':')[0];
                                 return '面板 ' + ({ green: '绿', red: '红', blue: '蓝' }[c] || c) + '灯';
                         }
-                        const m = l.sysfs.match(/:(green|yellow|amber):/);
-                        if (m) return '网口 ' + (l.dev ? l.dev.toUpperCase() + ' ' : '') + (m[1] === 'green' ? '绿灯' : '黄灯');
                         return l.sysfs;
                 };
 
@@ -224,7 +224,6 @@ return view.extend({
                         return 300 + ({ red: 1, green: 2, blue: 3 }[n] || 9);
                 };
                 const GROUP_LABEL = {
-                        1: '网口灯（WAN → LAN，绿在前黄在后）',
                         2: '',
                         3: '面板灯（状态灯守护接管，不可直接改）'
                 };
@@ -466,10 +465,6 @@ return view.extend({
                                 E('div', { class: 'lc-note', style: 'margin-top:11px' }, [
                                         '统计来自当前内核日志（dmesg），重启后重新计数。'
                                 ])
-                        ]),
-
-                        E('div', { class: 'lc-note', style: 'margin-top:16px' }, [
-                                '网口灯选「跟随网口」+ 勾选速率即可：绿灯勾高速率、黄灯勾低速率，就能区分协商速率；有数据收发时灯会自动闪。'
                         ])
                 ]);
         },

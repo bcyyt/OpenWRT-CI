@@ -414,7 +414,7 @@ WRT_ROOT=$PWD
         && echo "fanctl Makefile syntax: OK" \
         || { echo "fanctl Makefile syntax FAILED:"; head -5 /tmp/fanctl_syntax.err; }
 
-#===luci-app-ledctl（状态灯与存储：面板 RGB 守护配置 + 网口灯/eMMC 活动灯/逐颗灯自定义 + eMMC 体检）（2026-12-12）===
+#===luci-app-ledctl（状态灯与存储：面板 RGB 守护配置 + eMMC 活动灯/逐颗灯自定义 + eMMC 体检；网口灯 2026-12-20 还原上游不再纳入）（2026-12-12）===
 # 取代 luci-app-emmc-status：eMMC 体检并入本页，另加全部 LED 的图形化配置
 LEDCTLAPP_DIR="./package/bcyyt/luci-app-ledctl"
 mkdir -p "$LEDCTLAPP_DIR/files"

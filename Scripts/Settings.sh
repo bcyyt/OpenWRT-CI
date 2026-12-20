@@ -294,7 +294,7 @@ case "$WRT_CONFIG" in
         # 非 SBE1V1K 无 RGB 灯 sysfs 时守护自动退出
         echo "CONFIG_PACKAGE_ledctl=y" >> ./.config
         # luci-app-ledctl（2026-12-12）：状态灯与存储一页配（Packages.sh 组装），
-        # 网口灯/面板灯/eMMC 活动灯全可配；无对应硬件的灯自动隐藏，不影响其它功能
+        # 面板灯/eMMC 活动灯可配（网口灯 2026-12-20 还原上游，不再纳入）；无对应硬件的灯自动隐藏，不影响其它功能
         echo "CONFIG_PACKAGE_luci-app-ledctl=y" >> ./.config
         # 2026-11-18: daed 全面接管代理，openclash 移出固件（运行时也可 apk del）
         ;;
@@ -323,7 +323,7 @@ case "$WRT_CONFIG" in
         # ledctl（2026-12-05）：RGB 状态灯效，WIFI-NO 主力线必编
         echo "CONFIG_PACKAGE_ledctl=y" >> ./.config
         # luci-app-ledctl（2026-12-12）：状态灯与存储一页配（Packages.sh 组装），
-        # 网口灯/面板灯/eMMC 活动灯全可配；无对应硬件的灯自动隐藏，不影响其它功能
+        # 面板灯/eMMC 活动灯可配（网口灯 2026-12-20 还原上游，不再纳入）；无对应硬件的灯自动隐藏，不影响其它功能
         echo "CONFIG_PACKAGE_luci-app-ledctl=y" >> ./.config
         #设备定义剥无线包：ath12k 固件 blob + 校准数据。
         #DEVICE_PACKAGES 是镜像级依赖，config 负选项拦不住，必须改 .mk；
@@ -388,7 +388,7 @@ case "$WRT_CONFIG" in
         echo "CONFIG_PACKAGE_luci-app-fanctl=y" >> ./.config
         echo "CONFIG_PACKAGE_ledctl=y" >> ./.config
         # luci-app-ledctl（2026-12-12）：状态灯与存储一页配（Packages.sh 组装），
-        # 网口灯/面板灯/eMMC 活动灯全可配；无对应硬件的灯自动隐藏，不影响其它功能
+        # 面板灯/eMMC 活动灯可配（网口灯 2026-12-20 还原上游，不再纳入）；无对应硬件的灯自动隐藏，不影响其它功能
         echo "CONFIG_PACKAGE_luci-app-ledctl=y" >> ./.config
         ;;
 esac
@@ -495,77 +495,21 @@ fi
 
 
 
-#===SBE1V1K 网口 LED（2026-12-06 移植自 Crescentm/sbe1v1k-firmware，hurrian 原作）===
-# wan(RTL8261BE 10G)/lan2/lan3(QCA8075 1G) DTS leds 声明 + 744 RTL826x LED 驱动
-# 补丁（hack 系在 pending 742/743 之后应用）+ board.d 01_leds netdev 规则。
-# 灯效全硬件 offload：绿=高速率 黄=低速率，均随流量闪；lan1(QCA8081) DTS
-# 上游已有 LED 节点（led@0 黄/led@2 绿），仅需 01_leds 规则。
-# 非 qualcommbe 构建静默跳过（MTK 线零影响）。
-if grep -q "^CONFIG_TARGET_qualcommbe=y" .config 2>/dev/null; then
-        LED744=744-net-phy-realtek-add-rtl826x-led-support.patch
-        if [ -f "$GITHUB_WORKSPACE/Scripts/inject/$LED744" ] \
-           && [ ! -f "target/linux/generic/hack-6.18/$LED744" ]; then
-                cp "$GITHUB_WORKSPACE/Scripts/inject/$LED744" "target/linux/generic/hack-6.18/$LED744"
-                KDIR=$(ls -d build_dir/target-*/linux-qualcommbe_ipq95xx/linux-6.18* 2>/dev/null | head -1)
-                [ -n "$KDIR" ] && rm -rf "$KDIR" && echo "744 注入: 内核目录已重置（防缓存跳过补丁链）"
-                echo "网口LED: 744 RTL826x LED 驱动补丁已注入 (hack-6.18/$LED744)"
-        fi
-        python3 - <<'PYLED' || echo "[警告] 网口LED DTS 注入未命中(上游结构变了?), 请人工检查!"
-import sys
-p = 'target/linux/qualcommbe/dts/ipq9570-sbe1v1k.dts'
-try:
-    s = open(p).read()
-except FileNotFoundError:
-    sys.exit(0)
-ok = []
-
-WAN_OLD = '\trtl8261be_0: ethernet-phy@0 {\n\t\tcompatible = "ethernet-phy-ieee802.3-c45";\n\t\treg = <0>;\n\t};'
-WAN_NEW = '\trtl8261be_0: ethernet-phy@0 {\n\t\tcompatible = "ethernet-phy-ieee802.3-c45";\n\t\treg = <0>;\n\n\t\t/* WAN port LEDs (amber=LED0, green=LED1), netdev trigger offload.\n\t\t * Needs hack-6.18/744 (RTL826x LED support). */\n\t\tleds {\n\t\t\t#address-cells = <1>;\n\t\t\t#size-cells = <0>;\n\n\t\t\tled@0 {\n\t\t\t\treg = <0>;\n\t\t\t\tcolor = <LED_COLOR_ID_AMBER>;\n\t\t\t\tfunction = LED_FUNCTION_WAN;\n\t\t\t};\n\n\t\t\tled@1 {\n\t\t\t\treg = <1>;\n\t\t\t\tcolor = <LED_COLOR_ID_GREEN>;\n\t\t\t\tfunction = LED_FUNCTION_WAN;\n\t\t\t};\n\t\t};\n\t};'
-if WAN_OLD in s:
-    s = s.replace(WAN_OLD, WAN_NEW, 1); ok.append('wan')
-elif 'LED_COLOR_ID_AMBER' in s:
-    ok.append('wan(idempotent)')
-else:
-    sys.exit(1)
-
-def phy(node, reg, label):
-    OLD = '\t\t%s: ethernet-phy@%d {\n\t\t\tcompatible = "ethernet-phy-ieee802.3-c22";\n\t\t\treg = <%d>;\n\t\t};' % (node, reg, reg)
-    NEW = '\t\t%s: ethernet-phy@%d {\n\t\t\tcompatible = "ethernet-phy-ieee802.3-c22";\n\t\t\treg = <%d>;\n\n\t\t\t/* %s port LEDs: reg 0 = LED_100N pin (MMD7 0x8074), reg 1 =\n\t\t\t * LED_1000N pin (0x8076); colors unconfirmed, swap if reversed.\n\t\t\t * No active-low/-high: qca807x lacks led_polarity_set, either\n\t\t\t * property would fail the PHY probe. */\n\t\t\tleds {\n\t\t\t\t#address-cells = <1>;\n\t\t\t\t#size-cells = <0>;\n\n\t\t\t\tled@0 {\n\t\t\t\t\treg = <0>;\n\t\t\t\t\tcolor = <LED_COLOR_ID_YELLOW>;\n\t\t\t\t\tdefault-state = "keep";\n\t\t\t\t\tfunction = LED_FUNCTION_LAN;\n\t\t\t\t\t};\n\n\t\t\t\tled@1 {\n\t\t\t\t\treg = <1>;\n\t\t\t\t\tcolor = <LED_COLOR_ID_GREEN>;\n\t\t\t\t\tdefault-state = "keep";\n\t\t\t\t\tfunction = LED_FUNCTION_LAN;\n\t\t\t\t\t};\n\t\t\t\t};\n\t\t};' % (node, reg, reg, label)
-    return OLD, NEW
-
-for node, reg, label in [('qca8075_18', 18, 'lan2'), ('qca8075_19', 19, 'lan3')]:
-    OLD, NEW = phy(node, reg, label)
-    if OLD in s:
-        s = s.replace(OLD, NEW, 1); ok.append(label)
-    elif node + ': ethernet-phy@' + str(reg) in s and 'LED_1000N' in s:
-        ok.append(label + '(idempotent)')
-    else:
-        sys.exit(1)
-
-open(p, 'w').write(s)
-print('SBE1V1K 网口LED DTS 注入 OK:', ', '.join(ok))
-PYLED
-        BD=target/linux/qualcommbe/ipq95xx/base-files/etc/board.d
-        mkdir -p ./$BD
-        cp "$GITHUB_WORKSPACE/Scripts/inject/01_leds" ./$BD/01_leds
-        [ -f ./$BD/01_leds ] && echo "网口LED: board.d 01_leds 规则已注入（首启生成 LED 段, 全硬件 offload）"
-        # uci-defaults 自愈版：保留配置刷机后首次启动也执行（board.d 只跑首启），
-        # 幂等（LED 段已存在不覆盖），非 SBE1V1K 板静默跳过。
-        # 必须走 target overlay（rootfs 装配直叠）：package/base-files/files 走
-        # ipk 打包，缓存命中时不重打包，文件会丢（15.19 版实测缺此文件）
-        UD=target/linux/qualcommbe/ipq95xx/base-files/etc/uci-defaults
-        mkdir -p ./$UD
-        cp "$GITHUB_WORKSPACE/Scripts/inject/99-port-leds" ./$UD/99-port-leds
-        chmod +x ./$UD/99-port-leds
-        [ -f ./$UD/99-port-leds ] && echo "网口LED: uci-defaults 99-port-leds 已注入（target overlay, 保留配置刷机自愈）"
-fi
+#===SBE1V1K 网口 LED：2026-12-20 还原上游 V大 默认（撤销自移植）===
+# 撤销内容：744 RTL826x LED 驱动补丁 + wan/lan2/lan3 DTS leds 注入 + board.d 01_leds
+#          + uci-defaults 99-port-leds + CA 线 LED netdev 互换。
+# 原因：保留配置刷机时旧 UCI LED 段不会被自愈规则覆盖，出现灯跟错网口；且该套注入
+#      维护成本高、收益有限，统一回归上游。
+# 现形态：仅上游 ipq9570-sbe1v1k.dts 自带的 2.5G 口 PHY 灯节点（led@0 黄/led@2 绿），
+#        无 netdev 规则，灯效=PHY 出厂默认；10G 口与 lan2/lan3 无 LED 节点（不亮属预期）。
+# 恢复方法：git 回退本提交，Scripts/inject/01_leds、99-port-leds、744 补丁按历史取回。
 
 #===IPQ95XX-CA（CA 线 2026-12-08, QCB-CARBON 基础）: wan/lan1 物理口互换 + 双WAN 网络默认===
 #互换: port@5(QCA8081 2.5G) 标签 lan1→wan 且 MAC 换 base(ethaddr 0)——上行走 2.5G 口,
 #      port@6(RTL8261BE 10G) 标签 wan→lan1 且 MAC base+1——10G 口转唯一 LAN(br-lan);
 #      PPPoE 拨号 MAC 与现网一致(base 跟 wan 角色走)。lan3→wan2(DHCP, IPTV 认证
-#      vendorid SCITV, 不抢默认路由/DNS), lan2 空闲不入桥。LED 规则 netdev 绑定
-#      同步互换——灯跟物理口不跟逻辑名(sysfs 锚在 PHY 上, 仅换 dev 指向)。
+#      vendorid SCITV, 不抢默认路由/DNS), lan2 空闲不入桥。网口 LED 于 2026-12-20
+#      还原上游，不再有 LED netdev 规则需要互换。
 case "$WRT_CONFIG" in
   IPQ95XX-CA|IPQ95XX-CA-WIFI-NO)
         python3 - <<'PYCA' || { echo "FATAL: CA 线 DTS 物理口互换未命中(上游结构变了?)"; exit 1; }
@@ -595,16 +539,7 @@ s = s.replace(b5, n5, 1).replace(b6, n6, 1)
 open(p, 'w').write(s)
 print('CA: wan/lan1 物理口互换 OK (2.5G口→wan+base MAC, 10G口→lan1+MAC+1)')
 PYCA
-        # LED netdev 绑定互换: 01_leds 用双引号, 99-port-leds 用单引号, 两种都处理
-        for LEDF in ./target/linux/qualcommbe/ipq95xx/base-files/etc/board.d/01_leds \
-                    ./target/linux/qualcommbe/ipq95xx/base-files/etc/uci-defaults/99-port-leds; do
-                if [ -f "$LEDF" ]; then
-                        sed -i -e 's/"wan"/"@TMP@"/g' -e "s/'wan'/'@TMP@'/g" \
-                               -e 's/"lan1"/"wan"/g' -e "s/'lan1'/'wan'/g" \
-                               -e 's/"@TMP@"/"lan1"/g' -e "s/'@TMP@'/'lan1'/g" "$LEDF"
-                        echo "CA 线: LED netdev 绑定已互换($LEDF)"
-                fi
-        done
+        # 网口 LED 已还原上游（2026-12-20），不再有 LED netdev 绑定，无需互换
         # 网络默认: br-lan 只留 lan1(物理10G口) + lan3→wan2(DHCP,IPTV) + lan2 空闲
         mkdir -p ./package/base-files/files/etc/uci-defaults
         cat > ./package/base-files/files/etc/uci-defaults/99-ca-portmap <<'CAMAP'

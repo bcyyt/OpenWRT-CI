@@ -26,8 +26,9 @@ endef
 define Package/luci-app-ledctl/description
  One page for every LED on the box plus eMMC health: configure the ledctl
  RGB daemon (probe interval, ping targets), test colors, and set each LED
- individually (netdev link-speed/activity, mmc0 activity, heartbeat, timer,
- always-on, off). Reads Life Time / Pre EOL / partition usage / dmesg errors.
+ individually (mmc0 activity, heartbeat, timer, always-on, off). Reads Life
+ Time / Pre EOL / partition usage / dmesg errors. Port LEDs are not managed
+ here since 2026-12-20 (reverted to upstream PHY behaviour).
  Custom LED settings persist via /etc/config/ledctl and are replayed at boot
  by /etc/init.d/ledctl-leds.
 endef
