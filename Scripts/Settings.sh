@@ -296,6 +296,11 @@ case "$WRT_CONFIG" in
         # luci-app-ledctl（2026-12-12）：状态灯与存储一页配（Packages.sh 组装），
         # 面板灯/eMMC 活动灯可配（网口灯 2026-12-20 还原上游，不再纳入）；无对应硬件的灯自动隐藏，不影响其它功能
         echo "CONFIG_PACKAGE_luci-app-ledctl=y" >> ./.config
+        # Docker（2026-12-22）：luci-app-dockerman 连带拉入 dockerd+docker+
+        # docker-compose+ttyd（LuCI 图形管理）。Go 静态二进制 squashfs 压缩后
+        # 约 +80~90M，rootfs 分区 256M（现镜像压缩 ~40M）装得下；cgroup v2/veth
+        # 等 kmod 由 dockerd 依赖链自动编入。镜像卷存放建议挂大分区。
+        echo "CONFIG_PACKAGE_luci-app-dockerman=y" >> ./.config
         # 2026-11-18: daed 全面接管代理，openclash 移出固件（运行时也可 apk del）
         ;;
   MEDIATEK-S20P-*)
@@ -325,6 +330,10 @@ case "$WRT_CONFIG" in
         # luci-app-ledctl（2026-12-12）：状态灯与存储一页配（Packages.sh 组装），
         # 面板灯/eMMC 活动灯可配（网口灯 2026-12-20 还原上游，不再纳入）；无对应硬件的灯自动隐藏，不影响其它功能
         echo "CONFIG_PACKAGE_luci-app-ledctl=y" >> ./.config
+        # Docker（2026-12-22）：同 IPQ95XX 块说明；LEDE 源线跳过（未知 feed 包面）
+        if [ "$WRT_CONFIG" != "LEDE-IPQ95XX-WIFI-NO" ]; then
+                echo "CONFIG_PACKAGE_luci-app-dockerman=y" >> ./.config
+        fi
         #设备定义剥无线包：ath12k 固件 blob + 校准数据。
         #DEVICE_PACKAGES 是镜像级依赖，config 负选项拦不住，必须改 .mk；
         #保留风扇/LED/RTL8261 万兆 PHY 四件套
