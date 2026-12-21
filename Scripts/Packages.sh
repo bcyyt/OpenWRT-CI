@@ -142,6 +142,36 @@ fi
 UPDATE_PACKAGE "diskmanager" "4IceG/luci-app-mini-diskmanager" "main"
 UPDATE_PACKAGE "easytier" "EasyTier/luci-app-easytier" "main"
 UPDATE_PACKAGE "lucky" "gdy666/luci-app-lucky" "main"
+#===lucky 固件级修复（2026-12-21）：配置权限归一化===
+# 现象：恢复备份/初始化路径会把 .lkcf/admin.toml 重写成 0666（全局可写），
+#      luci-app-lucky 的 root_managed() 拒读组/其他可写的配置文件 →
+#      LuCI 页面报 "Cannot safely read base configuration"。
+# 修复：init 在每次 start 前把配置目录/文件归一化回 700/600（幂等，
+#      上游 umask 077 只保证新建文件，治不了 core/restore 主动重写）。
+python3 - <<'PYLUCKY' || echo "[警告] lucky 权限补丁未命中(上游结构变了?), 请人工检查!"
+import sys
+p = 'package/luci-app-lucky/lucky/files/lucky.init'
+try:
+    s = open(p, encoding='utf-8').read()
+except FileNotFoundError:
+    sys.exit(0)  # lucky 未拉取(非该构建线), 静默跳过
+if 'FIRMWARE-PERM-FIX' in s:
+    print('lucky: 权限补丁已存在(idempotent)')
+    sys.exit(0)
+old = '\tumask 077\n\tmkdir -p "$config_dir" || return 1\n'
+inject = (
+    '\t# FIRMWARE-PERM-FIX 2026-12-21: restore/migration rewrites configs\n'
+    '\t# world-writable (0666); luci lucky_core.lua root_managed() then refuses\n'
+    '\t# to read them ("Cannot safely read base configuration"). Normalize.\n'
+    '\tchmod 700 "$config_dir" 2>/dev/null\n'
+    '\tchmod 600 "$config_dir"/*.lkcf 2>/dev/null\n'
+    '\tfind "$config_dir" -maxdepth 1 \\( -name "admin.toml" -o -name ".admin.*" -o -name "admin.toml.*" \\) -exec chmod 600 {} + 2>/dev/null\n'
+)
+if old not in s:
+    sys.exit(1)
+open(p, 'w', encoding='utf-8').write(s.replace(old, old + inject, 1))
+print('lucky: 配置权限归一化补丁已应用')
+PYLUCKY
 UPDATE_PACKAGE "qmodem" "FUjr/QModem" "main"
 UPDATE_PACKAGE "viking" "VIKINGYFY/packages" "main" "" "axonhub gecoosac miniupnpd luci-app-timewol luci-app-upnp luci-app-wolplus luci-app-wolultra"
 
