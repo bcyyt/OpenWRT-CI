@@ -109,6 +109,27 @@ jobs:
           sudo chown $USER:$USER /mnt/build_wrt
           sudo ln -s /mnt/build_wrt $GITHUB_WORKSPACE/wrt
 
+      - name: Free up disk space
+        run: |
+          # 2026-12-22: MTK WIFI-YES 连续 ENOSPC 失败（awk/BTF 写盘失败均报 No space left
+          # on device，WIFI-NO 同内核同 BTF 配置可过）——/mnt 65GB 临时盘被
+          # 源码+ccache/staging 恢复+全量 build_dir 叠满。腾挪如下：
+          # ① / 盘清 runner 预装大件（不影响 /mnt，但保 actions/cache 打包用的 /tmp 余量）
+          # ② /mnt/swapfile 迁往 / 盘：/mnt 让出 ~4GB，swap 容量不变
+          echo "=== disk before ==="; df -h / /mnt || true
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL \
+            /usr/local/lib/android /usr/local/share/boost /usr/lib/jvm \
+            /opt/microsoft /opt/google /usr/local/.ghcup 2>/dev/null || true
+          sudo docker image prune -af >/dev/null 2>&1 || true
+          if [ -f /mnt/swapfile ] && swapon --show=NAME --noheadings 2>/dev/null | grep -q "^/mnt/swapfile"; then
+            sudo swapoff /mnt/swapfile || true
+            sudo mkdir -p /swapdisk
+            sudo mv /mnt/swapfile /swapdisk/swapfile
+            sudo swapon /swapdisk/swapfile || true
+            echo "swapfile moved /mnt -> /swapdisk"
+          fi
+          echo "=== disk after ==="; df -h / /mnt || true
+
       - name: Initialization Values
         id: initialize-values
         run: |
