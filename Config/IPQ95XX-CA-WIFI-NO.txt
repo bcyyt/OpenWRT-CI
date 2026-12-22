@@ -1,8 +1,9 @@
-#CA-WIFI-NO 线（2026-12-09, IPQ95XX-WIFI-NO 设备集 + CA 硬件形态）: 纯有线 CA 腿。
+#CA-WIFI-NO 线（2026-12-09 建, 2026-12-23 改版）: 纯有线 CA 腿。
 #设备集与 IPQ95XX-WIFI-NO 完全一致（无线栈全剥离, 本机无射频）;
 #CA 差异件由 Settings.sh IPQ95XX-CA 段注入（腿名 IPQ95XX-CA-WIFI-NO 同段命中）:
-# wan/lan1 物理口互换(DTS 标签+MAC) + br-lan 只留 10G 口(lan1)
-# + lan3→wan2(DHCP,IPTV) + lan2 空闲 + LED 规则跟物理口互换
+# 2026-12-23 改版: DTS 不动(物理接口名称保持上游), UCI 层换角色——
+# wan→lan1(2.5G口 PPPoE 上行, MAC 运行时沿用原10G口) + br-lan=lan2 lan3 wan
+# (原wan物理口划入LAN) + wan2 预设已移除(IPTV 由使用者自行添加)
 #设备平台
 #删除插件
 CONFIG_PACKAGE_luci-app-gecoosac=n

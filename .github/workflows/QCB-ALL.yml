@@ -35,11 +35,12 @@ jobs:
         #SBE1V1K 全主题合并线（2026-12-06 由 QCB-CARBON/ARGON/FWX 三线并回）:
         #carbon/argon/vantage 三主题 × WIFI 全量/纯有线 双腿 + FWX 单配
         #(fanchmwrt 企业防火墙全家桶, WRT_FWX 开关按 CONFIG 自动判定)
-        #CA 线（2026-12-08, QCB-CARBON 基础）: wan/lan1 物理口互换(DTS 标签+MAC)——
-        #2.5G口(原lan1)→wan 上行, 10G口(原wan)→lan1 唯一LAN(br-lan) /
-        #lan3→wan2(DHCP,IPTV) / lan2 空闲不入桥, 仅 carbon 一腿
-        #CA-WIFI-NO 线（2026-12-09）: 纯有线 CA 形态(无线栈剥离+CA 换口), 亦仅 carbon 一腿
-        #互换+网络默认由 Settings.sh IPQ95XX-CA 段注入, LED 规则同步跟随物理口
+        #CA 线（2026-12-08 建, 2026-12-23 改版: DTS 不动, UCI 层换角色）:
+        #wan→lan1(2.5G口 PPPoE 上行, MAC 运行时沿用原10G口保现网一致),
+        #br-lan=lan2 lan3 wan(原wan物理口划入LAN), wan2 预设已移除(IPTV 自行添加),
+        #仅 carbon 一腿
+        #CA-WIFI-NO 线（2026-12-09 建, 同 12-23 改版形态）: 纯有线 CA 腿, 亦仅 carbon 一腿
+        #网络默认由 Settings.sh IPQ95XX-CA 段注入(uci-defaults 99-ca-portmap)
         #缓存键 wrt-SOURCE-BRANCH-TARGET-HASH 与主题无关, 八腿共享无冲突
         CONFIG: [IPQ95XX, IPQ95XX-WIFI-NO, IPQ95XX-FWX, IPQ95XX-CA, IPQ95XX-CA-WIFI-NO]
         THEME: [carbon, argon, vantage, fanchmwrt]

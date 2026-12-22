@@ -513,83 +513,62 @@ fi
 #        无 netdev 规则，灯效=PHY 出厂默认；10G 口与 lan2/lan3 无 LED 节点（不亮属预期）。
 # 恢复方法：git 回退本提交，Scripts/inject/01_leds、99-port-leds、744 补丁按历史取回。
 
-#===IPQ95XX-CA（CA 线 2026-12-08, QCB-CARBON 基础）: wan/lan1 物理口互换 + 双WAN 网络默认===
-#互换: port@5(QCA8081 2.5G) 标签 lan1→wan 且 MAC 换 base(ethaddr 0)——上行走 2.5G 口,
-#      port@6(RTL8261BE 10G) 标签 wan→lan1 且 MAC base+1——10G 口转唯一 LAN(br-lan);
-#      PPPoE 拨号 MAC 与现网一致(base 跟 wan 角色走)。lan3→wan2(DHCP, IPTV 认证
-#      vendorid SCITV, 不抢默认路由/DNS), lan2 空闲不入桥。网口 LED 于 2026-12-20
-#      还原上游，不再有 LED netdev 规则需要互换。
+#===IPQ95XX-CA（CA 线 2026-12-08 建, 2026-12-23 改版: DTS 不动, UCI 层换角色 + 移除 wan2 预设）===
+#2026-12-23 撤销 DTS 物理口互换——物理接口名称保持上游原样（lan1=2.5G, wan=10G）,
+#      改为纯 UCI 层换角色: network.wan.device='lan1'(2.5G 口做 PPPoE 上行),
+#      br-lan=lan2 lan3 wan(原 10G wan 物理口划入 LAN, 首口 lan2 沿用 LAN 族 MAC)。
+#MAC: wan 接口运行时读 /sys/class/net/wan/address(原 10G 口 MAC=ethaddr0 base),
+#      PPPoE 拨号 MAC 与现网一致, 不经 DTS 也等效旧 CA 线的 base 跟 wan 角色。
+#wan2: 预设整段移除(2026-12-08 的 lan3→wan2 DHCP/IPTV 不再注入), IPTV 由使用者
+#      自行添加——旧固件升级保留配置时按指纹(lan3+dhcp+SCITV)清理预设残留,
+#      使用者自配且改过特征的 wan2 不会被误删。
 case "$WRT_CONFIG" in
   IPQ95XX-CA|IPQ95XX-CA-WIFI-NO)
-        python3 - <<'PYCA' || { echo "FATAL: CA 线 DTS 物理口互换未命中(上游结构变了?)"; exit 1; }
-import re, sys
-p = 'target/linux/qualcommbe/dts/ipq9570-sbe1v1k.dts'
-try:
-    s = open(p).read()
-except FileNotFoundError:
-    sys.exit(0)
-m5 = re.search(r'port@5 \{.*?\n\t\t\};', s, re.S)
-m6 = re.search(r'port@6 \{.*?\n\t\t\};', s, re.S)
-if not (m5 and m6):
-    sys.exit(1)
-b5, b6 = m5.group(0), m6.group(0)
-# 幂等: 已是目标状态(port@5=wan+ethaddr 0, port@6=lan1+ethaddr 1)
-if ('label = "wan"' in b5 and 'ethaddr 0' in b5
-        and 'label = "lan1"' in b6 and 'ethaddr 1' in b6):
-    print('CA: 物理口互换已是目标状态(幂等)'); sys.exit(0)
-def swap(b, lf, lt, mf, mt):
-    nb = b.replace('label = "%s";' % lf, 'label = "%s";' % lt, 1)
-    return nb.replace('nvmem-cells = <&ethaddr %d>;' % mf,
-                      'nvmem-cells = <&ethaddr %d>;' % mt, 1)
-n5, n6 = swap(b5, 'lan1', 'wan', 1, 0), swap(b6, 'wan', 'lan1', 0, 1)
-if n5 == b5 or n6 == b6:
-    sys.exit(1)  # 结构与预期不符, 熔断防错改
-s = s.replace(b5, n5, 1).replace(b6, n6, 1)
-open(p, 'w').write(s)
-print('CA: wan/lan1 物理口互换 OK (2.5G口→wan+base MAC, 10G口→lan1+MAC+1)')
-PYCA
-        # 网口 LED 已还原上游（2026-12-20），不再有 LED netdev 绑定，无需互换
-        # 网络默认: br-lan 只留 lan1(物理10G口) + lan3→wan2(DHCP,IPTV) + lan2 空闲
+        # 网络默认: wan=lan1(2.5G 上行) / br-lan=lan2 lan3 wan / 无 wan2 预设
         mkdir -p ./package/base-files/files/etc/uci-defaults
         cat > ./package/base-files/files/etc/uci-defaults/99-ca-portmap <<'CAMAP'
 #!/bin/sh
-# CA 线双WAN网络默认（2026-12-08）：DTS 已物理互换 wan/lan1
-# br-lan 只留 lan1(物理10G口) / lan3→wan2(DHCP,IPTV) / lan2 空闲不入桥
-# 幂等; uci-defaults 首启/重置配置后生效
+# CA 线网络默认（2026-12-23 改版）：DTS 不动, UCI 层换角色
+# wan→lan1(2.5G口 PPPoE 上行, MAC 沿用原 10G wan 口) / br-lan=lan2 lan3 wan
+# wan2 预设已移除, IPTV 由使用者自行添加(lan3 在 br-lan, 添加时自行摘出)
+# 幂等; uci-defaults 首启/升级/重置配置后生效
+# wan 接口改绑 2.5G 物理口 lan1; MAC 取原 wan(10G)口——拨号 MAC 与现网一致
+if [ -r /sys/class/net/wan/address ]; then
+        uci set network.wan.macaddr="$(cat /sys/class/net/wan/address)"
+fi
+uci set network.wan.device='lan1'
+# br-lan 收编原 wan 物理口; 首口 lan2 保 LAN 族 MAC
 i=0
 while uci -q get network.@device[$i] >/dev/null 2>&1; do
         if [ "$(uci -q get network.@device[$i].name)" = "br-lan" ]; then
                 for p in $(uci -q get network.@device[$i].ports 2>/dev/null); do
                         uci del_list network.@device[$i].ports="$p"
                 done
-                uci add_list network.@device[$i].ports='lan1'
+                for p in lan2 lan3 wan; do
+                        uci add_list network.@device[$i].ports="$p"
+                done
         fi
         i=$((i+1))
 done
-uci -q delete network.wan2
-uci set network.wan2=interface
-uci set network.wan2.device='lan3'
-uci set network.wan2.proto='dhcp'
-uci set network.wan2.vendorid='SCITV'
-uci set network.wan2.defaultroute='0'
-uci set network.wan2.peerdns='0'
-z=0
-while uci -q get firewall.@zone[$z] >/dev/null 2>&1; do
-        if [ "$(uci -q get firewall.@zone[$z].name)" = "wan" ]; then
-                uci del_list firewall.@zone[$z].network='wan2' 2>/dev/null
-                uci add_list firewall.@zone[$z].network='wan2'
-        fi
-        z=$((z+1))
-done
+# 清理旧 CA 预设的 wan2 残留(指纹: lan3+dhcp+SCITV); 使用者自配且特征不同的不误删
+if [ "$(uci -q get network.wan2.device)" = "lan3" ] && \
+   [ "$(uci -q get network.wan2.proto)" = "dhcp" ] && \
+   [ "$(uci -q get network.wan2.vendorid)" = "SCITV" ]; then
+        uci -q delete network.wan2
+        z=0
+        while uci -q get firewall.@zone[$z] >/dev/null 2>&1; do
+                if [ "$(uci -q get firewall.@zone[$z].name)" = "wan" ]; then
+                        uci -q del_list firewall.@zone[$z].network='wan2' 2>/dev/null
+                fi
+                z=$((z+1))
+        done
+        uci commit firewall
+fi
 uci commit network
-uci commit firewall
 exit 0
 CAMAP
         chmod +x ./package/base-files/files/etc/uci-defaults/99-ca-portmap
-        echo "CA 线: uci-defaults 99-ca-portmap 已注入(br-lan=10G口 / wan2=lan3 DHCP)"
-        # 内核目录重置: 防 Actions 缓存跳过 DTS 变更(同 744 注入先例)
-        KDIR=$(ls -d build_dir/target-*/linux-qualcommbe_ipq95xx/linux-6.18* 2>/dev/null | head -1)
-        [ -n "$KDIR" ] && rm -rf "$KDIR" && echo "CA 线: 内核目录已重置(DTS 变更防缓存跳过)"
+        echo "CA 线: uci-defaults 99-ca-portmap 已注入(wan=lan1 2.5G上行 / br-lan=lan2 lan3 wan / 无 wan2 预设)"
         ;;
 esac
 
