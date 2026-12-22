@@ -1,7 +1,10 @@
 #!/bin/sh
-# 首启注册 24h 曲线每分钟累计 cron（幂等：标记存在即跳过）
-# adash 低 CPU 设计：cron 只做 nft 计数累计 + sys_hist 采样（约几十 ms/分钟），
-# PPE/conntrack/CPU 均为视图驱动，无人查看零成本
-grep -q 'adash-acct-accumulate' /etc/crontabs/root 2>/dev/null || \
-        echo '* * * * * QUERY_STRING=accumulate=1 /www/cgi-bin/adash >/dev/null 2>&1 # adash-acct-accumulate' >> /etc/crontabs/root
+# 首启注册 sys_hist 采样 cron（幂等：标记存在即跳过；并摘除 v4.53 前遗留行）
+# adash v4.54 起 cron 端点为 ?syssample=1：仅 CPU/内存/温度/硬盘 sys_hist 采样，
+# 是 carbon 首页徽章与状态页 3h/24h 历史曲线的唯一数据源；
+# 旧 ?accumulate=1 端点已随持久累计引擎裁撤，该行不再做任何事，
+# 保留配置刷机时旧行会随 /etc/crontabs/root 残留，需主动清理
+sed -i '/adash-acct-accumulate/d' /etc/crontabs/root 2>/dev/null
+grep -q 'adash-syssample' /etc/crontabs/root 2>/dev/null || \
+	echo '* * * * * QUERY_STRING=syssample=1 /www/cgi-bin/adash >/dev/null 2>&1 # adash-syssample' >> /etc/crontabs/root
 exit 0
