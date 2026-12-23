@@ -87,7 +87,7 @@ echo "== [4.4/6] snmp-utils 运行文件 (cq 实机静态注入, 不覆盖底包
 # 底包无 snmp 客户端(topoext-poll.sh 交换机轮询依赖); 官方 24.10 feed 无 snmp-utils,
 # 文件取自 VI 树编译实机(musl aarch64, 仅依赖 musl/libgcc/openssl——底包齐备)。
 # 不覆盖策略: 底包已有的同名库(如 libpcre2)跳过, 避免版本冲突。
-( cd "$INJ/snmp-files" && find . -type f ) | while read -r f; do
+( cd "$INJ/inject/snmp-files" && find . -type f ) | while read -r f; do
         rel="${f#./}"
         if [ -e "$R/$rel" ]; then echo "  =  $rel (底包已有, 跳过)"; continue; fi
         mkdir -p "$R/$(dirname "$rel")"
