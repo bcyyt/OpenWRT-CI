@@ -59,3 +59,47 @@ jobs:
             out/*.bin
             out/*.sha256
           if-no-files-found: error
+
+  publish:
+    name: Publish Release
+    needs: build
+    if: ${{ !inputs.TEST && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_TOKEN: ${{secrets.GITHUB_TOKEN}}
+      GH_REPO: ${{github.repository}}
+    steps:
+      - name: 汇集两条腿产物
+        uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: upload
+
+      - name: 发布 Release
+        run: |
+          set -euo pipefail
+          TAG="${{github.workflow}}-${{github.run_number}}"
+          WRT_DATE=$(date "+%y.%m.%d-%H.%M.%S" -d "+8 hours")
+          for i in 1 2 3 4 5; do
+            gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1 && break
+            gh release create "$TAG" --repo "$GH_REPO" \
+              --title "$TAG · $WRT_DATE" \
+              --notes "SBE1V1K × QSDK14 底包 repack（${{github.workflow}} run #${{github.run_number}}）。
+
+          两条腿：WIFI（全量含 zte-wifi）/ WIFI-NO（纯有线，ath12k 剥离），
+          文件名 VARIANT 段（wifi / wifi-no）即腿标识，sysupgrade 与 raw 双格式 + sha256。
+          Carbon 主题 + adash/fanctl/ledctl/zte-wifi/iptv-auth/lucky + 外接交换机拓扑（IK-S3009MT）。
+          NSS/PPE/ECM 硬件加速默认启用（QSDK14 组件随底包），内核 6.6.116+。
+          底包：Hirsi-He/SBE1V1K-QSDK prebuilt（OpenWrt 24.10-SNAPSHOT）。
+          提交：${{github.sha}}" \
+              >/dev/null 2>&1 && break
+            sleep $(( (RANDOM % 15) + 5 ))
+          done
+          gh release upload "$TAG" ./upload/* --repo "$GH_REPO" --clobber
+          echo "✅ 已发布: $TAG"
+          gh release list --repo "$GH_REPO" --limit 60 --json tagName --jq '.[].tagName' \
+            | grep -E "^QSBE-ALL-[0-9]+$" \
+            | sed -n '4,$p' \
+            | while read -r t; do
+                gh release delete "$t" --repo "$GH_REPO" --cleanup-tag --yes || true
+              done
