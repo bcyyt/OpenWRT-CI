@@ -91,7 +91,7 @@ echo "== [4.4/6] snmp-utils 运行文件 (cq 实机静态注入, 不覆盖底包
         rel="${f#./}"
         if [ -e "$R/$rel" ]; then echo "  =  $rel (底包已有, 跳过)"; continue; fi
         mkdir -p "$R/$(dirname "$rel")"
-        cp -a "$INJ/snmp-files/$rel" "$R/$rel"
+        cp -a "$INJ/inject/snmp-files/$rel" "$R/$rel"
         echo "  +$rel"
 done
 
