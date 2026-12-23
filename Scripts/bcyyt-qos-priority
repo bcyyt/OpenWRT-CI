@@ -1,0 +1,37 @@
+#!/bin/sh
+# bcyyt-qos: 流级硬件 QoS 优先——小包/实时流走 PPE 高优先 band
+# 依赖: qcom-ppe 0645(flow priority → 3 硬件 band) / fw4 flowtable offload
+#       MTK 等非 qcom-ppe 平台自动降级: priority 仅软件语义, 无副作用
+# 原则: 只改 priority 不丢包不限速; 链 priority -175 先于 fw4 flow add(-150)
+#       以便 skbedit 的 priority action 随 flow 提交编程进硬件流表(FLOW_ACTION_PRIORITY)
+. /lib/functions.sh
+
+NFT_BIN=$(command -v nft)
+[ -x "$NFT_BIN" ] || exit 0
+
+nft -f - <<'NFT'
+table inet bcyytqos {
+	chain fwd {
+		type filter hook forward priority -175; policy accept;
+
+		# band 2(最高): RTT 敏感的独立小包流
+		meta l4proto udp udp dport 5004-5061 skbedit priority 6 comment "IPTV/VOIP RTP"
+		meta l4proto udp udp dport { 53, 67, 68, 123 } skbedit priority 6 comment "DNS/DHCP/NTP"
+		meta l4proto udp udp dport 3478-3481 skbedit priority 6 comment "STUN/WebRTC"
+		meta l4proto udp udp sport 3478-3481 skbedit priority 6 comment "WebRTC 回程"
+		ip dscp { ef, cs6, cs5 } skbedit priority 6 comment "应用已标 DSCP"
+
+		# band 1(中): 视频会议/游戏常用段
+		meta l4proto udp udp dport 6000-6011 skbedit priority 4 comment "游戏/Xbox"
+		meta l4proto udp udp dport 10000-20000 skbedit priority 4 comment "会议媒体"
+		ip dscp { cs4, cs3, af41 } skbedit priority 4 comment "已标 DSCP 中档"
+
+		# 默认: 数据流 band 0(不 skbedit, 交默认), TCP ACK 依赖流内大包让路 cake 可选
+	}
+}
+NFT
+
+# 硬件限速示范(TBF→PPE shaper, 0515): 默认注释, 需要时解注改 dev/rate
+# tc qdisc replace dev wan root tbf rate 900mbit burst 32mbit latency 50ms
+
+exit 0

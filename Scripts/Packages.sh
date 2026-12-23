@@ -479,6 +479,7 @@ BB_DIR="./package/bcyyt/bcyyt-base"
 mkdir -p "$BB_DIR/files"
 cp "$GITHUB_WORKSPACE/Scripts/inject/bcyytbase.Makefile" "$BB_DIR/Makefile"
 cp "$GITHUB_WORKSPACE/Scripts/bcyyt-base-defaults" "$BB_DIR/files/bcyyt-base-defaults" || echo "bcyyt-base: defaults missing"
+cp "$GITHUB_WORKSPACE/Scripts/bcyyt-qos-priority" "$BB_DIR/files/bcyyt-qos-priority" || echo "bcyyt-base: qos missing"
 WRT_ROOT=$PWD
 (cd "$BB_DIR" && make --no-print-directory -f Makefile TOPDIR="$WRT_ROOT" INCLUDE_DIR="$WRT_ROOT/include" -n >/dev/null 2>/tmp/bb_syntax.err) \
         && echo "bcyyt-base Makefile syntax: OK" \

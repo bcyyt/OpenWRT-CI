@@ -69,6 +69,8 @@ P usr/share/luci/menu.d/luci-app-ledctl.json  644 ledctlapp-menu.json
 P usr/share/rpcd/acl.d/luci-app-ledctl.json   644 ledctlapp-acl.json
 # bcyyt-base: LuCI 仅内网 80 防御性固化
 P etc/uci-defaults/99-bcyyt-base         755 bcyyt-base-defaults
+# bcyyt-qos: 流级硬件 QoS——实时流/DNS 走 PPE 高优先 band(0645), 先于 fw4 flow add
+P etc/uci-defaults/92-bcyyt-qos          755 bcyyt-qos-priority
 # SBE1V1K 网络自愈三件套 (坑4/坑5/坑7)
 P etc/hotplug.d/iface/99-wan6-retry      755 inject/99-wan6-retry
 P etc/hotplug.d/iface/98-ra-mtu          755 inject/98-ra-mtu

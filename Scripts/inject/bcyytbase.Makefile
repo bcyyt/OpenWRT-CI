@@ -22,17 +22,18 @@ define Package/bcyyt-base
 endef
 
 define Build/Prepare
-	rm -rf $(PKG_BUILD_DIR)
-	mkdir -p $(PKG_BUILD_DIR)
-	$(CP) $(PKG_DIR)/files/. $(PKG_BUILD_DIR)/
+        rm -rf $(PKG_BUILD_DIR)
+        mkdir -p $(PKG_BUILD_DIR)
+        $(CP) $(PKG_DIR)/files/. $(PKG_BUILD_DIR)/
 endef
 
 define Build/Compile
 endef
 
 define Package/bcyyt-base/install
-	$(INSTALL_DIR) $(1)/etc/uci-defaults
-	$(INSTALL_BIN) $(PKG_BUILD_DIR)/bcyyt-base-defaults $(1)/etc/uci-defaults/99-bcyyt-base
+        $(INSTALL_DIR) $(1)/etc/uci-defaults
+        $(INSTALL_BIN) $(PKG_BUILD_DIR)/bcyyt-base-defaults $(1)/etc/uci-defaults/99-bcyyt-base
+        $(INSTALL_BIN) $(PKG_BUILD_DIR)/bcyyt-qos-priority $(1)/etc/uci-defaults/92-bcyyt-qos
 endef
 
 $(eval $(call BuildPackage,bcyyt-base))
