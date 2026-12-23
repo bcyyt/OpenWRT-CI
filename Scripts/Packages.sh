@@ -491,6 +491,13 @@ RT_DIR="./package/emortal/luci-app-router-tool/patches"
         cp "$GITHUB_WORKSPACE/Scripts/emortal-004-wireless.patch" "$RT_DIR/004-integrate-wireless-settings.patch" && \
         echo "router-tool 004 patch: refreshed"
 
+# router-tool 005 修正: 005(12-15 写)的删除侧基于当时(100px 对齐版)的
+# 29_ports.js, 上游现行 b014 版是 70px 简版, hunk#4(端口发现/PSE 重构)
+# 失配; 按现行文件重建该 hunk, 添加侧(V 大新版渲染)原样保留
+[ -f "$RT_DIR/005-refresh-overview-ethernet-ports.patch" ] && \
+        cp "$GITHUB_WORKSPACE/Scripts/emortal-005-ports.patch" "$RT_DIR/005-refresh-overview-ethernet-ports.patch" && \
+        echo "router-tool 005 patch: refreshed"
+
 # fullconenat-sonic 001 修正: 上游 Merge Official Source 把 luci-app-firewall
 # zones.js 里的 fullcone UI 块覆盖掉了(官方无此特性), V 大 patch 的删除侧
 # 已无对象; 去掉删除、保留其集中式 fullcone.addGlobal(s) 插入, 语义不变
