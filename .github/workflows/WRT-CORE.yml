@@ -212,6 +212,11 @@ jobs:
           # VI 树适配后移除本段 ===
           git -C feeds/packages fetch -q --depth 2 origin 3a9f8b5d422b2f1f9913b1f4411b22cb9fd12cb4
           git -C feeds/packages checkout -q FETCH_HEAD^
+          #=== 临时 luci 锁(2026-12-23): luci feed 今日更新 index.ut 模板,
+          # V 大 router-tool 003 patch 上下文失配(Hunk FAILED at 62) 编译炸;
+          # 锁回 12-22 最后 commit; V 大 refresh patch 后移除本段 ===
+          git -C feeds/luci fetch -q --depth 1 origin b014e845e02764842b309435002adaea60263940
+          git -C feeds/luci checkout -q FETCH_HEAD
           ./scripts/feeds install -a
 
       - name: Custom Packages
