@@ -190,7 +190,7 @@ cp -a "$WORK/lal/lucky/files/lucky.init" "$R/etc/init.d/lucky"
 # root_managed() 拒读; init start 前幂等归一化回 700/600
 R="$R" python3 - <<'PYLUCKY'
 import os, sys
-p = os.environ['R'] + 'etc/init.d/lucky'
+p = os.environ['R'].rstrip('/') + '/etc/init.d/lucky'
 
 s = open(p, encoding='utf-8').read()
 old = '\tumask 077\n\tmkdir -p "$config_dir" || return 1\n'
