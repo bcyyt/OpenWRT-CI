@@ -119,7 +119,7 @@ for blk in gzip.decompress(req.read()).decode('utf-8', 'ignore').split('\n\n'):
         elif line.startswith('Depends: '): d = line[9:].strip()
         elif line.startswith('Filename: '): fn = line[10:].strip()
     if n and fn: idx[n] = (d, fn)
-need, done = ['python3'], set()
+need, done = ['python3', 'snmp-utils'], set()  # snmp-utils: topoext-poll.sh 交换机轮询依赖, 底包缺失
 while need:
     pkg = need.pop(0)
     if pkg in done or pkg in have: continue
