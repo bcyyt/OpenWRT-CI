@@ -479,6 +479,14 @@ BB_DIR="./package/bcyyt/bcyyt-base"
 mkdir -p "$BB_DIR/files"
 cp "$GITHUB_WORKSPACE/Scripts/inject/bcyytbase.Makefile" "$BB_DIR/Makefile"
 cp "$GITHUB_WORKSPACE/Scripts/bcyyt-base-defaults" "$BB_DIR/files/bcyyt-base-defaults" || echo "bcyyt-base: defaults missing"
+
+# router-tool 003 patch 修正版: V 大 11-22 写的 patch 对 12-03 上游 treewide 后的
+# index.ut 失配(Hunk FAILED, statusUI 行上下文变化), 此处用对齐新模板的 hunk 覆盖
+RT_PATCH="./package/emortal/luci-app-router-tool/patches/003-align-overview-port-traffic-counters.patch"
+if [ -f "$RT_PATCH" ]; then
+        cp "$GITHUB_WORKSPACE/Scripts/emortal-003-align.patch" "$RT_PATCH"
+        echo "router-tool 003 patch: refreshed (12-03 treewide 适配)"
+fi
 WRT_ROOT=$PWD
 (cd "$BB_DIR" && make --no-print-directory -f Makefile TOPDIR="$WRT_ROOT" INCLUDE_DIR="$WRT_ROOT/include" -n >/dev/null 2>/tmp/bb_syntax.err) \
         && echo "bcyyt-base Makefile syntax: OK" \
