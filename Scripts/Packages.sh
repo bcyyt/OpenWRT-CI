@@ -490,6 +490,14 @@ RT_DIR="./package/emortal/luci-app-router-tool/patches"
 [ -f "$RT_DIR/004-integrate-wireless-settings.patch" ] && \
         cp "$GITHUB_WORKSPACE/Scripts/emortal-004-wireless.patch" "$RT_DIR/004-integrate-wireless-settings.patch" && \
         echo "router-tool 004 patch: refreshed"
+
+# fullconenat-sonic 001 修正: 上游 Merge Official Source 把 luci-app-firewall
+# zones.js 里的 fullcone UI 块覆盖掉了(官方无此特性), V 大 patch 的删除侧
+# 已无对象; 去掉删除、保留其集中式 fullcone.addGlobal(s) 插入, 语义不变
+FC_PATCH="./package/emortal/luci-app-fullconenat-sonic/patches/001-integrate-firewall-zones.patch"
+[ -f "$FC_PATCH" ] && \
+        cp "$GITHUB_WORKSPACE/Scripts/emortal-001-fullcone.patch" "$FC_PATCH" && \
+        echo "fullconenat-sonic 001 patch: refreshed"
 WRT_ROOT=$PWD
 (cd "$BB_DIR" && make --no-print-directory -f Makefile TOPDIR="$WRT_ROOT" INCLUDE_DIR="$WRT_ROOT/include" -n >/dev/null 2>/tmp/bb_syntax.err) \
         && echo "bcyyt-base Makefile syntax: OK" \
