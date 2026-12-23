@@ -125,7 +125,7 @@ curl -fsSL -o "$WORK/Packages.gz" "https://downloads.openwrt.org/releases/$PKGVE
         || { echo "FATAL: 官方 packages index 拉取失败($PKGVER)" >&2; exit 1; }
 R="$R" IDXGZ="$WORK/Packages.gz" PKGVER="$PKGVER" python3 - <<'PYDEPS'
 import gzip, os, subprocess, sys, tarfile, tempfile, urllib.request, shutil
-R = os.environ['R'] + '/'; FEED = os.environ['PKGFEED']
+R = os.environ['R'] + '/'
 have = {f[:-8] for f in os.listdir(R + 'usr/lib/opkg/info') if f.endswith('.control')}
 idx = {}
 for blk in gzip.decompress(open(os.environ['IDXGZ'],'rb').read()).decode('utf-8', 'ignore').split('\n\n'):
