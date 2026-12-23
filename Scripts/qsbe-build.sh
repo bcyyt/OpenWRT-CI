@@ -83,6 +83,18 @@ if [ "$VARIANT" = "wifi" ]; then
         P usr/share/rpcd/acl.d/luci-app-zte-wifi.json    644 zte-acl.json
 fi
 
+echo "== [4.4/6] snmp-utils 运行文件 (cq 实机静态注入, 不覆盖底包已有) =="
+# 底包无 snmp 客户端(topoext-poll.sh 交换机轮询依赖); 官方 24.10 feed 无 snmp-utils,
+# 文件取自 VI 树编译实机(musl aarch64, 仅依赖 musl/libgcc/openssl——底包齐备)。
+# 不覆盖策略: 底包已有的同名库(如 libpcre2)跳过, 避免版本冲突。
+( cd "$INJ/snmp-files" && find . -type f ) | while read -r f; do
+        rel="${f#./}"
+        if [ -e "$R/$rel" ]; then echo "  =  $rel (底包已有, 跳过)"; continue; fi
+        mkdir -p "$R/$(dirname "$rel")"
+        cp -a "$INJ/snmp-files/$rel" "$R/$rel"
+        echo "  +$rel"
+done
+
 echo "== [4.5/6] iptv-auth (OTA 预编译 ipk) + 缺失依赖自动补齐 =="
 # 两腿均装(用户 IPQ95XX/IPQ95XX-WIFI-NO 线同款)。OTA 仓免凭据, 版本跟随 version.json,
 # ipk 404 时回退最近可用历史版本(同 Packages.sh 逻辑); ipk 为 tar.gz(内含 data.tar.gz)。
@@ -105,21 +117,25 @@ tar -xzf "$WORK/iptv-auth.ipk" -C "$WORK/iptv"
 
 # python3 依赖链补齐: 底包无 python3, 从官方 24.10 packages feed 递归拉缺失依赖(用户态纯文件,
 # 与 24.10-SNAPSHOT 同系兼容; kmod 类不涉及)。已装包集以 rootfs 的 opkg control 清单为准。
-R="$R" PKGFEED="https://downloads.openwrt.org/releases/24.10.2/packages/aarch64_cortex-a73/packages" \
-python3 - <<'PYDEPS'
-import gzip, os, subprocess, sys, tarfile, tempfile, urllib.request
+# feed 路径动态探测: 24.10.x 小版本会被 downloads 收紧(24.10.2 已 404), 取最新可用;
+# packages feed 架构目录为 aarch64_generic(不细分 cortex 变体)
+PKGVER=$(curl -fsSL "https://downloads.openwrt.org/releases/" 2>/dev/null | grep -oE '24\.10\.[0-9]+' | sort -V | tail -1)
+[ -n "$PKGVER" ] || PKGVER=24.10.8
+curl -fsSL -o "$WORK/Packages.gz" "https://downloads.openwrt.org/releases/$PKGVER/packages/aarch64_generic/packages/Packages.gz" \
+        || { echo "FATAL: 官方 packages index 拉取失败($PKGVER)" >&2; exit 1; }
+R="$R" IDXGZ="$WORK/Packages.gz" PKGVER="$PKGVER" python3 - <<'PYDEPS'
+import gzip, os, subprocess, sys, tarfile, tempfile, urllib.request, shutil
 R = os.environ['R'] + '/'; FEED = os.environ['PKGFEED']
 have = {f[:-8] for f in os.listdir(R + 'usr/lib/opkg/info') if f.endswith('.control')}
-req = urllib.request.urlopen(FEED + '/Packages.gz', timeout=60)
 idx = {}
-for blk in gzip.decompress(req.read()).decode('utf-8', 'ignore').split('\n\n'):
+for blk in gzip.decompress(open(os.environ['IDXGZ'],'rb').read()).decode('utf-8', 'ignore').split('\n\n'):
     n = d = fn = None
     for line in blk.splitlines():
         if line.startswith('Package: '): n = line[9:].strip()
         elif line.startswith('Depends: '): d = line[9:].strip()
         elif line.startswith('Filename: '): fn = line[10:].strip()
     if n and fn: idx[n] = (d, fn)
-need, done = ['python3', 'snmp-utils'], set()  # snmp-utils: topoext-poll.sh 交换机轮询依赖, 底包缺失
+need, done = ['python3'], set()
 while need:
     pkg = need.pop(0)
     if pkg in done or pkg in have: continue
@@ -128,7 +144,7 @@ while need:
     deps, fname = idx[pkg]
     done.add(pkg)
     with tempfile.NamedTemporaryFile(suffix='.ipk') as tf:
-        urllib.request.urlretrieve(FEED + '/' + fname, tf.name)
+        urllib.request.urlretrieve('https://downloads.openwrt.org/releases/%s/packages/aarch64_generic/packages/' % os.environ['PKGVER'] + fname, tf.name)
         ddir = tf.name + '.d'
         os.makedirs(ddir, exist_ok=True)
         with open(tf.name, 'rb') as fh:
@@ -141,7 +157,7 @@ while need:
         inner = os.path.join(ddir, 'data.tar.gz')
         with tarfile.open(inner) as t2:
             t2.extractall(R)
-    os.remove(inner); os.rmdir(ddir)
+    shutil.rmtree(ddir, ignore_errors=True)
     print('  +%s (官方 24.10 补齐)' % pkg)
     if deps:
         for x in deps.split(','):
