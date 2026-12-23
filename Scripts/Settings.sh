@@ -112,6 +112,67 @@ mount | grep -q " on $MNT " || mount "$DEV" "$MNT" 2>/dev/null
 exit 0
 DATADISK
 
+#===SBE1V1K Docker 数据盘：mmcblk0p31 → /mnt/mmcblk0p31/docker===
+# 首次启动自动格式化 + 挂载 + 配置 Docker data_root；幂等；绝不重格已有数据的分区
+cat > ./package/base-files/files/etc/uci-defaults/99-docker-disk <<'DOCKERDISK'
+#!/bin/sh
+# SBE1V1K(IPQ9574) eMMC 末尾空分区 mmcblk0p31 → Docker 镜像卷
+case "$(cat /tmp/sysinfo/board_name 2>/dev/null)" in
+        askey,sbe1v1k*) ;;
+        *) exit 0 ;;
+esac
+DEV="/dev/mmcblk0p31"
+MNT="/mnt/mmcblk0p31"
+DOCKER_DATA="$MNT/docker"
+[ -b "$DEV" ] || exit 0
+mkdir -p "$MNT"
+UUID=$(blkid -s UUID -o value "$DEV" 2>/dev/null)
+if [ -z "$UUID" ]; then
+        mount | grep -q " on $MNT " && exit 0
+        command -v mkfs.ext4 >/dev/null 2>&1 || exit 0
+        mkfs.ext4 -L docker-data "$DEV" >/dev/null 2>&1 || exit 0
+        UUID=$(blkid -s UUID -o value "$DEV" 2>/dev/null)
+        [ -n "$UUID" ] || exit 0
+fi
+_ok=0
+_i=0
+while uci -q get fstab.@mount[$_i] >/dev/null 2>&1; do
+        [ "$(uci -q get fstab.@mount[$_i].target)" = "$MNT" ] && [ "$(uci -q get fstab.@mount[$_i].enabled)" = "1" ] && _ok=1
+        _i=$((_i+1))
+done
+if [ "$_ok" = "0" ]; then
+        touch /etc/config/fstab
+        uci -q batch <<UCI >/dev/null 2>&1
+add fstab mount
+set fstab.@mount[-1].target='$MNT'
+set fstab.@mount[-1].uuid='$UUID'
+set fstab.@mount[-1].enabled='1'
+commit fstab
+UCI
+fi
+mount | grep -q " on $MNT " || { block mount >/dev/null 2>&1; mount | grep -q " on $MNT " || mount "$DEV" "$MNT" 2>/dev/null; }
+mkdir -p "$DOCKER_DATA"
+if [ -f /etc/config/docker ]; then
+        cur=$(uci -q get docker.globals.data_root 2>/dev/null)
+        [ "$cur" = "$DOCKER_DATA" ] && exit 0
+        uci -q batch <<UCI >/dev/null 2>&1
+set docker.globals.data_root='$DOCKER_DATA'
+commit docker
+UCI
+else
+        touch /etc/config/docker
+        uci -q batch <<UCI >/dev/null 2>&1
+set docker.globals.data_root='$DOCKER_DATA'
+commit docker
+UCI
+fi
+if [ -d /var/lib/docker ] && [ -n "$(ls -A /var/lib/docker 2>/dev/null)" ] && [ -z "$(ls -A "$DOCKER_DATA" 2>/dev/null)" ]; then
+        mv /var/lib/docker/* "$DOCKER_DATA/" 2>/dev/null
+        rmdir /var/lib/docker 2>/dev/null
+fi
+exit 0
+DOCKERDISK
+
 
 #===DNS 上游固化（2026-11-19）：dnsmasq → AliDNS 双上游并发 + 大缓存，开机首启/升级后自动生效===
 # 注：daed 对 53 端口仅计数放行（不劫持不代理），DNS 全链路走 dnsmasq → AliDNS 直连
