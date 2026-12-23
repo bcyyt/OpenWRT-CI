@@ -33,7 +33,6 @@ endef
 define Package/bcyyt-base/install
         $(INSTALL_DIR) $(1)/etc/uci-defaults
         $(INSTALL_BIN) $(PKG_BUILD_DIR)/bcyyt-base-defaults $(1)/etc/uci-defaults/99-bcyyt-base
-        $(INSTALL_BIN) $(PKG_BUILD_DIR)/bcyyt-qos-priority $(1)/etc/uci-defaults/92-bcyyt-qos
 endef
 
 $(eval $(call BuildPackage,bcyyt-base))
