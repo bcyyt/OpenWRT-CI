@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: MIT
+# QSBE-ALL: SBE1V1K × QSDK14 底包 repack 线（Carbon 主题 + bcyyt 私有插件）
+# 源底包: Hirsi-He/SBE1V1K-QSDK 的 prebuilt 分卷(QSDK 14 / OpenWrt 24.10 / NSS-PPE-ECM 已启用)
+# 两条腿: WIFI(全量含 zte-wifi) / WIFI-NO(剥离 ath12k 纯有线)
+# 与 WRT-CORE 全编译线不同: 本线只做文件级 repack, 不拉 QSDK 源码, 单 job 分钟级完成
+
+#CI项目
+name: QSBE-ALL
+
+#CI计划
+on:
+  #定时编译：每天北京时间 02:30（UTC 18:30，凌晨档四线错峰第3位）
+  schedule:
+    - cron: '30 18 * * *'
+  #手动编译
+  workflow_dispatch:
+    inputs:
+      TEST:
+        description: '仅校验底包与 overlay 装配, 不上传产物。'
+        default: false
+        required: false
+        type: boolean
+
+#CI权限
+permissions: write-all
+
+#CI任务
+jobs:
+  build:
+    name: SBE1V1K-QSDK14-${{matrix.VARIANT}}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        VARIANT: [wifi, wifi-no]
+
+    steps:
+      - name: 检出 OpenWRT-CI（插件与注入件）
+        uses: actions/checkout@v4
+
+      - name: 检出 SBE1V1K-QSDK 底包与板级支持
+        run: |
+          git clone --depth 1 https://github.com/Hirsi-He/SBE1V1K-QSDK.git qsdk-src
+          ls -lh qsdk-src/prebuilt/
+
+      - name: 装配依赖
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq squashfs-tools
+
+      - name: 构建固件（${{matrix.VARIANT}}）
+        run: |
+          chmod +x Scripts/qsbe-build.sh
+          ./Scripts/qsbe-build.sh ${{matrix.VARIANT}}
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: qsbe-${{matrix.VARIANT}}
+          path: |
+            out/*.bin
+            out/*.sha256
+          if-no-files-found: error
