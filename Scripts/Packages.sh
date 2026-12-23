@@ -480,13 +480,16 @@ mkdir -p "$BB_DIR/files"
 cp "$GITHUB_WORKSPACE/Scripts/inject/bcyytbase.Makefile" "$BB_DIR/Makefile"
 cp "$GITHUB_WORKSPACE/Scripts/bcyyt-base-defaults" "$BB_DIR/files/bcyyt-base-defaults" || echo "bcyyt-base: defaults missing"
 
-# router-tool 003 patch 修正版: V 大 11-22 写的 patch 对 12-03 上游 treewide 后的
-# index.ut 失配(Hunk FAILED, statusUI 行上下文变化), 此处用对齐新模板的 hunk 覆盖
-RT_PATCH="./package/emortal/luci-app-router-tool/patches/003-align-overview-port-traffic-counters.patch"
-if [ -f "$RT_PATCH" ]; then
-        cp "$GITHUB_WORKSPACE/Scripts/emortal-003-align.patch" "$RT_PATCH"
-        echo "router-tool 003 patch: refreshed (12-03 treewide 适配)"
-fi
+# router-tool patch 修正: 上游 luci 12-03 treewide(L.->ui./uci.) 后,
+# V 大 003(index.ut statusUI 行)与 004(hunk#4 L.itemlist)失配, 此处用
+# 对齐 b014e84(12-22)版文件的修正 hunk 覆盖, 语义与 V 大意图一致
+RT_DIR="./package/emortal/luci-app-router-tool/patches"
+[ -f "$RT_DIR/003-align-overview-port-traffic-counters.patch" ] && \
+        cp "$GITHUB_WORKSPACE/Scripts/emortal-003-align.patch" "$RT_DIR/003-align-overview-port-traffic-counters.patch" && \
+        echo "router-tool 003 patch: refreshed"
+[ -f "$RT_DIR/004-integrate-wireless-settings.patch" ] && \
+        cp "$GITHUB_WORKSPACE/Scripts/emortal-004-wireless.patch" "$RT_DIR/004-integrate-wireless-settings.patch" && \
+        echo "router-tool 004 patch: refreshed"
 WRT_ROOT=$PWD
 (cd "$BB_DIR" && make --no-print-directory -f Makefile TOPDIR="$WRT_ROOT" INCLUDE_DIR="$WRT_ROOT/include" -n >/dev/null 2>/tmp/bb_syntax.err) \
         && echo "bcyyt-base Makefile syntax: OK" \
