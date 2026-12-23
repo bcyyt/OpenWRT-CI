@@ -273,7 +273,7 @@ fi
 #   状态监控以"原生独立页面"方案恢复——luci-app-statusmon-dash 全功能仪表盘页
 # 2026-11-19: CS 线已整体下线删除（workflow + Config）
 case "$WRT_CONFIG" in
-  MEDIATEK-WIFI-*|IPQ95XX|IPQ95XX-CA|IPQ95XX-CA-WIFI-NO)
+  MEDIATEK-WIFI-*|IPQ95XX)
         # adash（2026-11-24）：IPQ95XX 按主题分流——vantage 走 statusmon 后端，
         # argon/carbon（QCB 线）走 luci-app-adash（2026-11-28 减配：CGI+cron 后端
         # + Carbon 徽章层，页面已裁撤，无常驻采样）
@@ -312,7 +312,7 @@ esac
 #仪表盘保留（有线侧监控全功能）；zte-wifi 双线拆分（2026-11-28）：argon 线还原
 #11-23 起的编入状态，仅 Carbon 线随实机卸载剥离
 case "$WRT_CONFIG" in
-  IPQ95XX-WIFI-NO|IPQ95XX-CA-WIFI-NO|LEDE-IPQ95XX-WIFI-NO)
+  IPQ95XX-WIFI-NO|LEDE-IPQ95XX-WIFI-NO)
         #2026-11-21: LEDE 纯有线线并入（无线剥离逻辑同源，lede ipq95xx.mk 设备定义与 owrt 一字不差）
         #仪表盘后端按主题门控：bootstrap 非 v 主题线不编入 statusmon（同 2026-11-21 LEDE 决策）
         #2026-11-24: argon 主题（QCB-ARGON 线）→ luci-app-adash 低 CPU 仪表盘
@@ -512,65 +512,6 @@ fi
 # 现形态：仅上游 ipq9570-sbe1v1k.dts 自带的 2.5G 口 PHY 灯节点（led@0 黄/led@2 绿），
 #        无 netdev 规则，灯效=PHY 出厂默认；10G 口与 lan2/lan3 无 LED 节点（不亮属预期）。
 # 恢复方法：git 回退本提交，Scripts/inject/01_leds、99-port-leds、744 补丁按历史取回。
-
-#===IPQ95XX-CA（CA 线 2026-12-08 建, 2026-12-23 改版: DTS 不动, UCI 层换角色 + 移除 wan2 预设）===
-#2026-12-23 撤销 DTS 物理口互换——物理接口名称保持上游原样（lan1=2.5G, wan=10G）,
-#      改为纯 UCI 层换角色: network.wan.device='lan1'(2.5G 口做 PPPoE 上行),
-#      br-lan=lan2 lan3 wan(原 10G wan 物理口划入 LAN, 首口 lan2 沿用 LAN 族 MAC)。
-#MAC: wan 接口运行时读 /sys/class/net/wan/address(原 10G 口 MAC=ethaddr0 base),
-#      PPPoE 拨号 MAC 与现网一致, 不经 DTS 也等效旧 CA 线的 base 跟 wan 角色。
-#wan2: 预设整段移除(2026-12-08 的 lan3→wan2 DHCP/IPTV 不再注入), IPTV 由使用者
-#      自行添加——旧固件升级保留配置时按指纹(lan3+dhcp+SCITV)清理预设残留,
-#      使用者自配且改过特征的 wan2 不会被误删。
-case "$WRT_CONFIG" in
-  IPQ95XX-CA|IPQ95XX-CA-WIFI-NO)
-        # 网络默认: wan=lan1(2.5G 上行) / br-lan=lan2 lan3 wan / 无 wan2 预设
-        mkdir -p ./package/base-files/files/etc/uci-defaults
-        cat > ./package/base-files/files/etc/uci-defaults/99-ca-portmap <<'CAMAP'
-#!/bin/sh
-# CA 线网络默认（2026-12-23 改版）：DTS 不动, UCI 层换角色
-# wan→lan1(2.5G口 PPPoE 上行, MAC 沿用原 10G wan 口) / br-lan=lan2 lan3 wan
-# wan2 预设已移除, IPTV 由使用者自行添加(lan3 在 br-lan, 添加时自行摘出)
-# 幂等; uci-defaults 首启/升级/重置配置后生效
-# wan 接口改绑 2.5G 物理口 lan1; MAC 取原 wan(10G)口——拨号 MAC 与现网一致
-if [ -r /sys/class/net/wan/address ]; then
-        uci set network.wan.macaddr="$(cat /sys/class/net/wan/address)"
-fi
-uci set network.wan.device='lan1'
-# br-lan 收编原 wan 物理口; 首口 lan2 保 LAN 族 MAC
-i=0
-while uci -q get network.@device[$i] >/dev/null 2>&1; do
-        if [ "$(uci -q get network.@device[$i].name)" = "br-lan" ]; then
-                for p in $(uci -q get network.@device[$i].ports 2>/dev/null); do
-                        uci del_list network.@device[$i].ports="$p"
-                done
-                for p in lan2 lan3 wan; do
-                        uci add_list network.@device[$i].ports="$p"
-                done
-        fi
-        i=$((i+1))
-done
-# 清理旧 CA 预设的 wan2 残留(指纹: lan3+dhcp+SCITV); 使用者自配且特征不同的不误删
-if [ "$(uci -q get network.wan2.device)" = "lan3" ] && \
-   [ "$(uci -q get network.wan2.proto)" = "dhcp" ] && \
-   [ "$(uci -q get network.wan2.vendorid)" = "SCITV" ]; then
-        uci -q delete network.wan2
-        z=0
-        while uci -q get firewall.@zone[$z] >/dev/null 2>&1; do
-                if [ "$(uci -q get firewall.@zone[$z].name)" = "wan" ]; then
-                        uci -q del_list firewall.@zone[$z].network='wan2' 2>/dev/null
-                fi
-                z=$((z+1))
-        done
-        uci commit firewall
-fi
-uci commit network
-exit 0
-CAMAP
-        chmod +x ./package/base-files/files/etc/uci-defaults/99-ca-portmap
-        echo "CA 线: uci-defaults 99-ca-portmap 已注入(wan=lan1 2.5G上行 / br-lan=lan2 lan3 wan / 无 wan2 预设)"
-        ;;
-esac
 
 #===wan6 开机竞态自愈（2026-11-27 SBE1V1K 实机验证，详 TROUBLESHOOTING.md 坑4）===
 #固件 bug(保留出厂形态,不做源码修复): wan ifup 高峰期 wan6(DHCPv6) 的 proto notify

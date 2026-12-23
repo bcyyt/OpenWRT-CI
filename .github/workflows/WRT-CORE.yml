@@ -416,7 +416,7 @@ jobs:
               --title "$TAG · $WRT_DATE" \
               --notes "每轮构建合并发布（${{github.workflow}} run #${{github.run_number}}）。
 
-          内含多条腿的固件，文件名中的配置段（如 IPQ95XX / IPQ95XX-CA / IPQ95XX-WIFI-NO）即腿标识。
+          内含多条腿的固件，文件名中的配置段（如 IPQ95XX / IPQ95XX-WIFI-NO）即腿标识。
           这是个平台固件包！请注意选择你需要的设备固件！不要问，刷就完事了！
 
           源码：${{env.WRT_REPO}}
