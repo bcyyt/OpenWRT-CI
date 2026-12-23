@@ -83,6 +83,118 @@ if [ "$VARIANT" = "wifi" ]; then
         P usr/share/rpcd/acl.d/luci-app-zte-wifi.json    644 zte-acl.json
 fi
 
+echo "== [4.5/6] iptv-auth (OTA 预编译 ipk) + 缺失依赖自动补齐 =="
+# 两腿均装(用户 IPQ95XX/IPQ95XX-WIFI-NO 线同款)。OTA 仓免凭据, 版本跟随 version.json,
+# ipk 404 时回退最近可用历史版本(同 Packages.sh 逻辑); ipk 为 tar.gz(内含 data.tar.gz)。
+OTA_RAW="https://gitee.com/bcyyt/my-openwrt/raw/main/packages"
+IPTV_VER=$(curl -fsSL --retry 3 --connect-timeout 15 "$OTA_RAW/iptv-auth/version.json" | jq -r ".version" 2>/dev/null || true)
+[ -n "$IPTV_VER" ] || IPTV_VER="2.3.80-r5"
+iptv_ipk_ok() { curl -fsIL --retry 2 --connect-timeout 10 "$OTA_RAW/iptv-auth/iptv-auth_${1}_aarch64.ipk" >/dev/null 2>&1; }
+if ! iptv_ipk_ok "$IPTV_VER"; then
+        echo "  iptv-auth $IPTV_VER ipk 未上传(OTA apk-only release), 回退历史版本..."
+        for IPTV_FB in $(curl -fsSL --retry 2 "$OTA_RAW/iptv-auth/version.json" | jq -r ".changelogs[].version" 2>/dev/null) 2.3.80-r5; do
+                if iptv_ipk_ok "$IPTV_FB"; then IPTV_VER="$IPTV_FB"; break; fi
+        done
+fi
+echo "  iptv-auth 版本: $IPTV_VER"
+curl -fsSL --retry 3 -o "$WORK/iptv-auth.ipk" "$OTA_RAW/iptv-auth/iptv-auth_${IPTV_VER}_aarch64.ipk"
+rm -rf "$WORK/iptv" && mkdir -p "$WORK/iptv"
+tar -xzf "$WORK/iptv-auth.ipk" -C "$WORK/iptv"
+[ -f "$WORK/iptv/data.tar.gz" ] && tar -xzf "$WORK/iptv/data.tar.gz" -C "$R" && echo "  +iptv-auth $IPTV_VER (data 树已并入)"
+[ -f "$WORK/iptv/data.tar.gz" ] || { echo "FATAL: iptv-auth ipk 无 data.tar.gz" >&2; exit 1; }
+
+# python3 依赖链补齐: 底包无 python3, 从官方 24.10 packages feed 递归拉缺失依赖(用户态纯文件,
+# 与 24.10-SNAPSHOT 同系兼容; kmod 类不涉及)。已装包集以 rootfs 的 opkg control 清单为准。
+R="$R" PKGFEED="https://downloads.openwrt.org/releases/24.10.2/packages/aarch64_cortex-a73/packages" \
+python3 - <<'PYDEPS'
+import gzip, os, subprocess, sys, tarfile, tempfile, urllib.request
+R = os.environ['R'] + '/'; FEED = os.environ['PKGFEED']
+have = {f[:-8] for f in os.listdir(R + 'usr/lib/opkg/info') if f.endswith('.control')}
+req = urllib.request.urlopen(FEED + '/Packages.gz', timeout=60)
+idx = {}
+for blk in gzip.decompress(req.read()).decode('utf-8', 'ignore').split('\n\n'):
+    n = d = fn = None
+    for line in blk.splitlines():
+        if line.startswith('Package: '): n = line[9:].strip()
+        elif line.startswith('Depends: '): d = line[9:].strip()
+        elif line.startswith('Filename: '): fn = line[10:].strip()
+    if n and fn: idx[n] = (d, fn)
+need, done = ['python3'], set()
+while need:
+    pkg = need.pop(0)
+    if pkg in done or pkg in have: continue
+    if pkg not in idx:
+        print('  ! %s 不在官方 feed, 跳过' % pkg); done.add(pkg); continue
+    deps, fname = idx[pkg]
+    done.add(pkg)
+    with tempfile.NamedTemporaryFile(suffix='.ipk') as tf:
+        urllib.request.urlretrieve(FEED + '/' + fname, tf.name)
+        ddir = tf.name + '.d'
+        os.makedirs(ddir, exist_ok=True)
+        with open(tf.name, 'rb') as fh:
+            magic = fh.read(8)
+        if magic.startswith(b'!<arch>'):
+            subprocess.run(['ar', 'x', tf.name], cwd=ddir, check=True)
+        else:
+            with tarfile.open(tf.name) as t:
+                t.extractall(ddir)
+        inner = os.path.join(ddir, 'data.tar.gz')
+        with tarfile.open(inner) as t2:
+            t2.extractall(R)
+    os.remove(inner); os.rmdir(ddir)
+    print('  +%s (官方 24.10 补齐)' % pkg)
+    if deps:
+        for x in deps.split(','):
+            n = x.strip().split(' ')[0]
+            if n and n != 'libc': need.append(n)
+print('  依赖补齐完成, 新装 %d 包' % len(done))
+PYDEPS
+
+echo "== [4.6/6] lucky (本体二进制 + LuCI 前端, 两腿均装) =="
+# LuCI 前端: gdy666/luci-app-lucky 仓库 root/ 整树 + lucky/files/{init,call,watchdog}
+# 本体: gdy666/lucky latest release 的 linux_arm64 tar.gz(纯静态 go 二进制, 无额外依赖)
+rm -rf "$WORK/lal" && git clone -q --depth 1 https://github.com/gdy666/luci-app-lucky.git "$WORK/lal"
+( cd "$WORK/lal/luci-app-lucky/root" && find . -type f ) | while read -r f; do
+        rel="${f#./}"; mkdir -p "$R/$(dirname "$rel")"
+        cp -a "$WORK/lal/luci-app-lucky/root/$rel" "$R/$rel"
+done
+echo "  +luci-app-lucky 前端整树"
+for lf in lucky-call lucky-watchdog; do
+        [ -f "$WORK/lal/lucky/files/$lf" ] && install -m 755 "$WORK/lal/lucky/files/$lf" "$R/usr/bin/$lf" && echo "  +usr/bin/$lf"
+done
+LKY_TAG=$(curl -fsSL "https://api.github.com/repos/gdy666/lucky/releases/latest" | jq -r ".tag_name")
+LKY_URL="https://github.com/gdy666/lucky/releases/download/$LKY_TAG/lucky_${LKY_TAG#v}_linux_arm64.tar.gz"
+curl -fsSL --retry 3 -o "$WORK/lucky.tgz" "$LKY_URL"
+tar -xzf "$WORK/lucky.tgz" -C "$WORK"
+LKY_BIN=$(find "$WORK" -maxdepth 2 -name lucky -type f | head -1)
+[ -n "$LKY_BIN" ] && install -m 755 "$LKY_BIN" "$R/usr/bin/lucky" && echo "  +usr/bin/lucky ($LKY_TAG)"
+mkdir -p "$R/etc/init.d"
+cp -a "$WORK/lal/lucky/files/lucky.init" "$R/etc/init.d/lucky"
+# FIRMWARE-PERM-FIX 2026-12-21(与编译线同款): restore/migration 重写配置为 0666,
+# root_managed() 拒读; init start 前幂等归一化回 700/600
+R="$R" python3 - <<'PYLUCKY'
+import os, sys
+p = os.environ['R'] + 'etc/init.d/lucky'
+
+s = open(p, encoding='utf-8').read()
+old = '\tumask 077\n\tmkdir -p "$config_dir" || return 1\n'
+if 'FIRMWARE-PERM-FIX' in s:
+    print('  lucky: 权限补丁已存在(幂等)'); sys.exit(0)
+inject = (
+    '\t# FIRMWARE-PERM-FIX 2026-12-21: restore/migration rewrites configs\n'
+    '\t# world-writable (0666); luci lucky_core.lua root_managed() then refuses\n'
+    '\t# to read them ("Cannot safely read base configuration"). Normalize.\n'
+    '\tchmod 700 "$config_dir" 2>/dev/null\n'
+    '\tchmod 600 "$config_dir"/*.lkcf 2>/dev/null\n'
+    '\tfind "$config_dir" -maxdepth 1 \\( -name "admin.toml" -o -name ".admin.*" -o -name "admin.toml.*" \\) -exec chmod 600 {} + 2>/dev/null\n'
+)
+if old not in s:
+    print('  lucky: 权限补丁未命中(init 结构变了), 保持原样'); sys.exit(0)
+open(p, 'w', encoding='utf-8').write(s.replace(old, old + inject, 1))
+print('  lucky: 配置权限归一化补丁已应用')
+PYLUCKY
+chmod 755 "$R/etc/init.d/lucky"
+
 echo "== [5/6] uci-defaults 与变体差异 =="
 # Carbon 默认主题 + 服务自启 + 主机名 (底包无线配置保持原样, sbe1v1k-wifi 机制接管)
 mkdir -p "$R/etc/uci-defaults"
@@ -94,7 +206,7 @@ uci -q set system.@system[0].hostname='OWRT'
 uci -q set system.@system[0].timezone='CST-8'
 uci -q set system.@system[0].zonename='Asia/Shanghai'
 uci -q commit system
-for s in fanctl ledctl-leds adash; do
+for s in fanctl ledctl-leds adash iptv-auth lucky; do
         [ -x /etc/init.d/$s ] && /etc/init.d/$s enable 2>/dev/null
 done
 exit 0
