@@ -206,12 +206,6 @@ jobs:
           cd ./wrt/
 
           ./scripts/feeds update -a
-          #=== 临时 feeds 锁(2026-12-23): 上游 packages 2026-12-16 3a9f8b5 移除 rust
-          # 工具链, 树内 rust 系包 include rust-values.mk 断链致 QCB-ALL 编译炸;
-          # feeds 为浅克隆, 先 fetch 目标 commit(带深度)再 checkout 到删除前;
-          # VI 树适配后移除本段 ===
-          git -C feeds/packages fetch -q --depth 2 origin 3a9f8b5
-          git -C feeds/packages checkout -q 3a9f8b5^
           ./scripts/feeds install -a
 
       - name: Custom Packages
