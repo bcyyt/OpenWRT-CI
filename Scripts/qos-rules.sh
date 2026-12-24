@@ -107,7 +107,15 @@ uci set $C.@flow_rule[-1].proto='udp'
 uci set $C.@flow_rule[-1].dest_port='20000-20002 20371 30000-30300 41182-41192'
 uci set $C.@flow_rule[-1].priority='8'
 
+# 12) 王者开黑语音（实测 2026-12-24 对战抓包: v4/v6 双栈 9681/9921, 腾讯江苏节点）
+uci add $C flow_rule
+uci set $C.@flow_rule[-1].name='王者语音（9681/9921）'
+uci set $C.@flow_rule[-1].enabled='1'
+uci set $C.@flow_rule[-1].proto='udp'
+uci set $C.@flow_rule[-1].dest_port='9681 9921'
+uci set $C.@flow_rule[-1].priority='8'
+
 uci commit $C
 /etc/init.d/qca-ppe-qos restart 2>/dev/null || service $C restart
-echo "═══ 流控规则部署完成: 11 条 flow_rule + 三开关开启 ═══"
+echo "═══ 流控规则部署完成: 12 条 flow_rule + 三开关开启 ═══"
 echo "验证: LuCI → 网络 → PPE 硬件 QoS → 流优先级 / 状态"
