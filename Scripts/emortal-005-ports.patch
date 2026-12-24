@@ -68,13 +68,10 @@ Signed-off-by: ViKing <viking.yfy@qq.com>
  	const span = E('span', { 'class': 'ifacebadge', 'style': 'margin:.125em 0' }, [
  		E('span', {
  			'class': 'zonebadge',
-@@ -378,104 +378,42 @@
- 		return Promise.all([
- 			L.resolveDefault(callGetBuiltinEthernetPorts(), []),
- 			L.resolveDefault(fs.read('/etc/board.json'), '{}'),
--			firewall.getZones(),
--			network.getNetworks(),
--			uci.load('network')
+@@ -381,98 +381,54 @@
+ 			firewall.getZones(),
+ 			network.getNetworks(),
+ 			uci.load('network')
 -		]).then((data) => {
 -			/* Get all known port names from builtin ports or board.json */
 -			const builtinPorts = data[0] || [];
@@ -97,8 +94,34 @@ Signed-off-by: ViKing <viking.yfy@qq.com>
 -							allPorts.add(board.network[role].device);
 -					}
 -				});
--			}
--
++		]).then(([builtin, json, zones, networks]) => {
++			const mapping = buildInterfaceMapping(zones, networks);
++			const names = new Set(builtin.map(p => p.device).filter(isString));
++
++			if (!names.size) {
++				const board = JSON.parse(json || '{}');
++				for (const role of [ 'lan', 'wan' ]) {
++					const net = board.network?.[role];
++					for (const name of L.toArray(net?.ports || net?.device))
++						names.add(name);
++				}
++			}
++
++			/* Include mapped Ethernet adapters only while the kernel reports
++			 * them. Keep unplugged board ports and exclude DSA conduits,
++			 * virtual links and the VLANs already resolved by the mapping.
++			 */
++			for (const name of Object.keys(mapping)) {
++				if (names.has(name))
++					continue;
++
++				const dev = network.instantiateDevice(name);
++				if (dev.getType() == 'ethernet' && !dev.getParent() &&
++				    dev._devstate('idx') > 0 && dev._devstate('type') == 1 &&
++				    [ 'ethernet', 'wwan' ].includes(dev._devstate('devtype')))
++					names.add(name);
+ 			}
+ 
 -			/* Query PSE status from netifd for all known ports */
 -			const psePromises = Array.from(allPorts).map((devname) => {
 -				return L.resolveDefault(callNetworkDeviceStatus(devname), {}).then((status) => {
@@ -115,13 +138,20 @@ Signed-off-by: ViKing <viking.yfy@qq.com>
 -				data.push(pseMap);
 -				return data;
 -			});
--		});
--	},
--
++			const ports = Array.from(names).sort(L.naturalCompare);
++			return Promise.all(ports.map(async device => {
++				const status = await L.resolveDefault(callNetworkDeviceStatus(device), {});
++				return { device, netdev: network.instantiateDevice(device),
++					mapping: mapping[device], pse: status.pse };
++			}));
+ 		});
+ 	},
+ 
 -	render(data) {
--		if (L.hasSystemFeature('swconfig'))
--			return null;
--
++	render(ports) {
+ 		if (L.hasSystemFeature('swconfig'))
+ 			return null;
+ 
 -		const board = JSON.parse(data[1]),
 -		      port_map = buildInterfaceMapping(data[2], data[3]),
 -		      pseMap = data[5] || {};
@@ -152,18 +182,8 @@ Signed-off-by: ViKing <viking.yfy@qq.com>
 -							device: board.network[k].device,
 -							netdev: network.instantiateDevice(board.network[k].device)
 -						});
-+		]).then(([builtin, json, zones, networks]) => {
-+			const mapping = buildInterfaceMapping(zones, networks);
-+			const names = new Set(builtin.map(p => p.device).filter(isString));
-+
-+			if (!names.size) {
-+				const board = JSON.parse(json || '{}');
-+				for (const role of [ 'lan', 'wan' ]) {
-+					const net = board.network?.[role];
-+					for (const name of L.toArray(net?.ports || net?.device))
-+						names.add(name);
- 				}
- 			}
+-				}
+-			}
 -		}
 -
 -		known_ports.sort(function(a, b) {
@@ -171,38 +191,15 @@ Signed-off-by: ViKing <viking.yfy@qq.com>
 -		});
 -
 -		return E('div', { 'style': 'display:grid;grid-template-columns:repeat(auto-fit, minmax(70px, 1fr));margin-bottom:1em' }, known_ports.map(function(port) {
--			const speed = port.netdev.getSpeed();
--			const duplex = port.netdev.getDuplex();
--			const carrier = port.netdev.getCarrier();
--			const pmap = port_map[port.netdev.getName()];
--			const pzones = (pmap && pmap.zones.length) ? pmap.zones.sort((a, b) => L.naturalCompare(a.getName(), b.getName())) : [ null ];
--			const pse = pseMap[port.device];
--			const pseInfo = getPSEStatus(pse);
--			const psePower = formatPSEPower(pse);
- 
-+			/* Include mapped Ethernet adapters only while the kernel reports
-+			 * them. Keep unplugged board ports and exclude DSA conduits,
-+			 * virtual links and the VLANs already resolved by the mapping.
-+			 */
-+			for (const name of Object.keys(mapping)) {
-+				if (names.has(name))
-+					continue;
-+
-+				const dev = network.instantiateDevice(name);
-+				if (dev.getType() == 'ethernet' && !dev.getParent() &&
-+				    dev._devstate('idx') > 0 && dev._devstate('type') == 1 &&
-+				    [ 'ethernet', 'wwan' ].includes(dev._devstate('devtype')))
-+					names.add(name);
-+			const ports = Array.from(names).sort(L.naturalCompare);
-+			return Promise.all(ports.map(async device => {
-+				const status = await L.resolveDefault(callNetworkDeviceStatus(device), {});
-+				return { device, netdev: network.instantiateDevice(device),
-+					mapping: mapping[device], pse: status.pse };
-+			}));
-+	render(ports) {
 +		return E('div', { 'style': 'display:grid;grid-template-columns:repeat(auto-fit, minmax(100px, 1fr));margin-bottom:1em;align-items:center;justify-items:center;text-align:center' }, ports.map(function(port) {
+ 			const speed = port.netdev.getSpeed();
+ 			const duplex = port.netdev.getDuplex();
+ 			const carrier = port.netdev.getCarrier();
+-			const pmap = port_map[port.netdev.getName()];
 +			const pmap = port.mapping;
+ 			const pzones = (pmap && pmap.zones.length) ? pmap.zones.sort((a, b) => L.naturalCompare(a.getName(), b.getName())) : [ null ];
+-			const pse = pseMap[port.device];
 +			const pse = port.pse;
- 			/* Select port icon based on carrier and PSE status */
- 			let portIcon;
- 			if (pseInfo && pseInfo.isDelivering) {
+ 			const pseInfo = getPSEStatus(pse);
+ 			const psePower = formatPSEPower(pse);
+ 
