@@ -174,6 +174,15 @@ fi
 exit 0
 DOCKERDISK
 
+#===禁用无用服务：usbmode / usbmuxd / gpio_switch（SBE1V1K 无 USB 设备、无 GPIO 开关）===
+cat > ./package/base-files/files/etc/uci-defaults/99-disable-services <<'DISABLE'
+#!/bin/sh
+for svc in usbmode usbmuxd gpio_switch; do
+        [ -x /etc/init.d/$svc ] && /etc/init.d/$svc disable 2>/dev/null
+done
+exit 0
+DISABLE
+
 
 #===DNS 上游固化（2026-11-19）：dnsmasq → AliDNS 双上游并发 + 大缓存，开机首启/升级后自动生效===
 # 注：daed 对 53 端口仅计数放行（不劫持不代理），DNS 全链路走 dnsmasq → AliDNS 直连
