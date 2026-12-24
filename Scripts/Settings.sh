@@ -41,6 +41,10 @@ mkdir -p /etc/sysctl.d
 exit 0
 RMEMMAX
 
+#===缓存幽灵清理：Actions 源码缓存会跨版本带出已删除的注入文件（2026-12-24 实机发现）===
+# 98-openclash-off 早已不在本仓库注入列表，但缓存树仍带出，导致镜像内多一个永不退出的 uci-defaults
+rm -f ./package/base-files/files/etc/uci-defaults/98-openclash-off
+
 #===自动挂载eMMC剩余分区为数据盘：mmcblk0p6(data) → /mnt/data===
 #首次启动自动格式化并写入fstab；幂等：已挂载/已配置则跳过；绝不重格已有数据的分区
 mkdir -p ./package/base-files/files/etc/uci-defaults
@@ -152,20 +156,17 @@ UCI
 fi
 mount | grep -q " on $MNT " || { block mount >/dev/null 2>&1; mount | grep -q " on $MNT " || mount "$DEV" "$MNT" 2>/dev/null; }
 mkdir -p "$DOCKER_DATA"
-if [ -f /etc/config/docker ]; then
-        cur=$(uci -q get docker.globals.data_root 2>/dev/null)
-        [ "$cur" = "$DOCKER_DATA" ] && exit 0
-        uci -q batch <<UCI >/dev/null 2>&1
-set docker.globals.data_root='$DOCKER_DATA'
-commit docker
-UCI
-else
-        touch /etc/config/docker
-        uci -q batch <<UCI >/dev/null 2>&1
-set docker.globals.data_root='$DOCKER_DATA'
-commit docker
-UCI
-fi
+# 2026-12-24 实机修正：/etc/init.d/dockerd 执行 config_load 'dockerd'，真正生效的是
+# /etc/config/dockerd 的 globals.data_root；旧写法只改 docker 配置（luci-app-dockerman 兼容层），
+# 不保留配置全新刷机时 dockerd 仍按默认 /opt/docker 落盘（2G overlay）。两处同步写，以 dockerd 为准。
+for _cfg in dockerd docker; do
+        touch /etc/config/$_cfg
+        uci -q get $_cfg.globals >/dev/null 2>&1 || uci -q set "$_cfg.globals=globals"
+        uci -q set "$_cfg.globals.data_root=$DOCKER_DATA"
+        uci -q commit $_cfg
+done
+# 默认 data_root 时代的空 /opt 遗留目录，仅在为空时清除（旧固件/手动配置过 dockerd 的设备会残留）
+rmdir /opt/docker /opt/containerd/bin /opt/containerd/lib /opt/containerd 2>/dev/null
 if [ -d /var/lib/docker ] && [ -n "$(ls -A /var/lib/docker 2>/dev/null)" ] && [ -z "$(ls -A "$DOCKER_DATA" 2>/dev/null)" ]; then
         mv /var/lib/docker/* "$DOCKER_DATA/" 2>/dev/null
         rmdir /var/lib/docker 2>/dev/null
