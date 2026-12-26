@@ -183,6 +183,31 @@ done
 exit 0
 DISABLE
 
+#===PPE BE 流优先级规则固化（12 条 flow_rule，首启自动部署）===
+cat > ./package/base-files/files/etc/uci-defaults/99-ppe-qos-rules <<'QOSRULES'
+#!/bin/sh
+# SBE1V1K PPE BE 流优先级规则：DNS/游戏/手游→band2(pri8), BT下载→band0(pri1)
+# 幂等：已有 flow_rule 则跳过
+C=qca-ppe-qos
+[ "$(uci -q get $C.global.flow_enabled)" = "1" ] && exit 0
+uci set $C.global.active='1'
+uci set $C.global.flow_enabled='1'
+uci set $C.global.wifi_enabled='1'
+uci add $C flow_rule; uci set $C.@flow_rule[-1].name='DNS 域名解析'; uci set $C.@flow_rule[-1].enabled='1'; uci set $C.@flow_rule[-1].proto='tcpudp'; uci set $C.@flow_rule[-1].dest_port='53'; uci set $C.@flow_rule[-1].priority='8'
+uci add $C flow_rule; uci set $C.@flow_rule[-1].name='主机游戏（Xbox/PSN/使命召唤）'; uci set $C.@flow_rule[-1].enabled='1'; uci set $C.@flow_rule[-1].proto='udp'; uci set $C.@flow_rule[-1].dest_port='3074-3079 6112-6119 20500 20510 28960'; uci set $C.@flow_rule[-1].priority='8'
+uci add $C flow_rule; uci set $C.@flow_rule[-1].name='PC 游戏（Steam/CS2/DOTA2）'; uci set $C.@flow_rule[-1].enabled='1'; uci set $C.@flow_rule[-1].proto='udp'; uci set $C.@flow_rule[-1].dest_port='4379-4380 27000-28998 39000'; uci set $C.@flow_rule[-1].priority='8'
+uci add $C flow_rule; uci set $C.@flow_rule[-1].name='BT 下载（低优先级）'; uci set $C.@flow_rule[-1].enabled='1'; uci set $C.@flow_rule[-1].proto='tcpudp'; uci set $C.@flow_rule[-1].dest_port='6881-6889'; uci set $C.@flow_rule[-1].priority='1'
+uci add $C flow_rule; uci set $C.@flow_rule[-1].name='王者荣耀（腾讯手游网关）'; uci set $C.@flow_rule[-1].enabled='1'; uci set $C.@flow_rule[-1].proto='udp'; uci set $C.@flow_rule[-1].dest_port='8900'; uci set $C.@flow_rule[-1].priority='8'
+uci add $C flow_rule; uci set $C.@flow_rule[-1].name='手游网关与大厅（7000-9000）'; uci set $C.@flow_rule[-1].enabled='1'; uci set $C.@flow_rule[-1].proto='udp'; uci set $C.@flow_rule[-1].dest_port='7000-9000'; uci set $C.@flow_rule[-1].priority='8'
+uci add $C flow_rule; uci set $C.@flow_rule[-1].name='手游对战服务器段（17000-18000）'; uci set $C.@flow_rule[-1].enabled='1'; uci set $C.@flow_rule[-1].proto='udp'; uci set $C.@flow_rule[-1].dest_port='17000-18000'; uci set $C.@flow_rule[-1].priority='8'
+uci add $C flow_rule; uci set $C.@flow_rule[-1].name='原神/米哈游 KCP'; uci set $C.@flow_rule[-1].enabled='1'; uci set $C.@flow_rule[-1].proto='udp'; uci set $C.@flow_rule[-1].dest_port='22101-22102'; uci set $C.@flow_rule[-1].priority='8'
+uci add $C flow_rule; uci set $C.@flow_rule[-1].name='王者 TCP 心跳（14000-14016）'; uci set $C.@flow_rule[-1].enabled='1'; uci set $C.@flow_rule[-1].proto='tcpudp'; uci set $C.@flow_rule[-1].dest_port='14000-14016'; uci set $C.@flow_rule[-1].priority='8'
+uci add $C flow_rule; uci set $C.@flow_rule[-1].name='手游大厅（无尽对决/LOL手游/网易系）'; uci set $C.@flow_rule[-1].enabled='1'; uci set $C.@flow_rule[-1].proto='udp'; uci set $C.@flow_rule[-1].dest_port='4001-4010 5100 10000-12500'; uci set $C.@flow_rule[-1].priority='8'
+uci add $C flow_rule; uci set $C.@flow_rule[-1].name='和平精英/ML 对战尾巴'; uci set $C.@flow_rule[-1].enabled='1'; uci set $C.@flow_rule[-1].proto='udp'; uci set $C.@flow_rule[-1].dest_port='20000-20002 20371 30000-30300 41182-41192'; uci set $C.@flow_rule[-1].priority='8'
+uci add $C flow_rule; uci set $C.@flow_rule[-1].name='王者语音（9681/9921）'; uci set $C.@flow_rule[-1].enabled='1'; uci set $C.@flow_rule[-1].proto='udp'; uci set $C.@flow_rule[-1].dest_port='9681 9921'; uci set $C.@flow_rule[-1].priority='8'
+exit 0
+QOSRULES
+
 
 #===DNS 上游固化（2026-11-19）：dnsmasq → AliDNS 双上游并发 + 大缓存，开机首启/升级后自动生效===
 # 注：daed 对 53 端口仅计数放行（不劫持不代理），DNS 全链路走 dnsmasq → AliDNS 直连
