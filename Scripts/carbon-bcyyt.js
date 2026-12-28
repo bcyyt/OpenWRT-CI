@@ -78,7 +78,7 @@
                         /* CPU 环可点手势 */
                         '.cb-rings .cb-ring:first-child{cursor:pointer}' +
                         /* CPU 历史弹层 (Carbon 玻璃风格, 深浅色随 --cb-* 变量) */
-                        '.cb-cpu-ov{position:fixed;inset:0;z-index:99998;background:rgba(15,23,42,.45);' +
+                        '.cb-cpu-ov{position:fixed;inset:0;z-index:99998;background:rgba(0,0,0,.15);' +
                         '-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);display:flex;' +
                         'align-items:center;justify-content:center;padding:16px;animation:cbFade .18s}' +
                         '@keyframes cbFade{from{opacity:0}to{opacity:1}}' +
@@ -359,9 +359,16 @@
                                 };
                                 catchEl.addEventListener('touchstart', touchX, { passive: false });
                                 catchEl.addEventListener('touchmove', touchX, { passive: false });
-                                catchEl.addEventListener('touchend', function () { hvHide(); });
+                        catchEl.addEventListener('touchend', function () { hvHide(); });
                         }
                 }
+                /* stats: CPU/内存/温度 当前值 */
+                var lastP = pts[N - 1] || {};
+                var st = document.getElementById('cb-cpu-stats');
+                if (st) st.innerHTML =
+                        '<div class="cb-cpu-st"><small>CPU</small><b>' + (+lastP.c || 0) + '%</b></div>' +
+                        '<div class="cb-cpu-st"><small>内存</small><b>' + (+lastP.m || 0) + '%</b></div>' +
+                        '<div class="cb-cpu-st"><small>温度</small><b>' + (+lastP.p || 0) + '°C</b></div>';
         }
 
         function hm(t) {
@@ -383,6 +390,7 @@
                         '<button class="cb-cpu-tab" data-r="3">3 小时</button>' +
                         '<button class="cb-cpu-tab" data-r="24">24 小时</button></div>' +
                         '<svg class="cb-cpu-svg" id="cb-cpu-svg"><text x="50%" y="50%" text-anchor="middle" font-size="12" opacity=".5">加载中…</text></svg>' +
+                        '<div class="cb-cpu-stats" id="cb-cpu-stats"></div>' +
                         '</div>';
                 document.body.appendChild(ov);
                 ov.addEventListener('click', function (e) {
