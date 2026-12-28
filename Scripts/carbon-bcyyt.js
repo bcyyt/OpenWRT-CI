@@ -91,6 +91,7 @@
                         'color:inherit;opacity:.55;padding:4px 8px;border-radius:8px}' +
                         '.cb-cpu-x:hover{opacity:1;background:var(--cb-fill,rgba(0,0,0,.06))}' +
                         '.cb-cpu-tabs{display:flex;gap:6px;margin-bottom:10px}' +
+                        '.cb-cpu-metric-tabs{margin-top:2px;margin-bottom:14px}' +
                         '.cb-cpu-tab{border:1px solid var(--cb-border,#e5e5ea);background:transparent;color:inherit;' +
                         'font-size:12px;padding:4px 14px;border-radius:99px;cursor:pointer}' +
                         '.cb-cpu-tab.on{background:var(--cb-accent,#0a84ff);border-color:var(--cb-accent,#0a84ff);color:#fff}' +
@@ -249,7 +250,13 @@
         }
 
         /* ═══════════ ③ CPU 历史曲线弹层 ═══════════ */
-        var histCache = null, histTs = 0, curRange = 1;
+        var histCache = null, histTs = 0, curRange = 1, curMetric = 'cpu';
+
+        var METRICS = {
+                cpu:    { label: 'CPU 使用率', field: 'c', unit: '%', max: 100, color: 'var(--cb-blue,#0a84ff)', grid: [25,50,75] },
+                mem:    { label: '内存使用率', field: 'm', unit: '%', max: 100, color: 'var(--cb-teal,#0a84ff)', grid: [25,50,75] },
+                temp:   { label: '温度',       field: 'p', unit: '°C', max: 80, color: 'var(--cb-orange,#ff9f0a)', grid: [20,40,60] }
+        };
 
         function fetchHist() {
                 if (histCache && Date.now() - histTs < 60000)
@@ -272,30 +279,31 @@
                 var W = svg.clientWidth || 480, H = svg.clientHeight || 190;
                 var padX = 10, padT = 14, padB = 24, N = pts.length;
                 if (N < 2) { svg.innerHTML = '<text x="50%" y="50%" text-anchor="middle" font-size="12" opacity=".5">暂无数据</text>'; return; }
+                var M = METRICS[curMetric] || METRICS.cpu;
                 var x = function (i) { return padX + i / (N - 1) * (W - 2 * padX); };
-                var y = function (v) { return padT + (1 - v / 100) * (H - padT - padB); };
+                var y = function (v) { return padT + (1 - v / M.max) * (H - padT - padB); };
                 var peak = 0, sum = 0;
-                pts.forEach(function (p) { var v = +p.c || 0; if (v > peak) peak = v; sum += v; });
+                pts.forEach(function (p) { var v = +p[M.field] || 0; if (v > peak) peak = v; sum += v; });
                 var avg = sum / N;
-                var line = pts.map(function (p, i) { return x(i).toFixed(1) + ',' + y(+p.c || 0).toFixed(1); }).join(' ');
+                var line = pts.map(function (p, i) { return x(i).toFixed(1) + ',' + y(+p[M.field] || 0).toFixed(1); }).join(' ');
                 var s = '';
-                /* 网格: 25/50/75 参考线 */
-                [25, 50, 75].forEach(function (g) {
+                /* grid */
+                M.grid.forEach(function (g) {
                         s += '<line x1="' + padX + '" y1="' + y(g).toFixed(1) + '" x2="' + (W - padX) + '" y2="' + y(g).toFixed(1) + '" stroke="rgba(128,128,128,.18)" stroke-dasharray="3,4"/>';
                 });
-                /* 面积 + 曲线 */
+                /* area + curve */
                 s += '<polygon points="' + x(0).toFixed(1) + ',' + (H - padB) + ' ' + line + ' ' + x(N - 1).toFixed(1) + ',' + (H - padB) + '" fill="rgba(10,132,255,.14)"/>';
-                s += '<polyline points="' + line + '" fill="none" stroke="var(--cb-blue,#0a84ff)" stroke-width="1.6" stroke-linejoin="round"/>';
-                /* 峰值虚线 */
+                s += '<polyline points="' + line + '" fill="none" stroke="' + M.color + '" stroke-width="1.6" stroke-linejoin="round"/>';
+                /* peak line */
                 s += '<line x1="' + padX + '" y1="' + y(peak).toFixed(1) + '" x2="' + (W - padX) + '" y2="' + y(peak).toFixed(1) + '" stroke="rgba(255,159,10,.55)" stroke-dasharray="4,4"/>';
-                s += '<text x="' + (W - padX) + '" y="' + Math.max(y(peak) - 4, 10).toFixed(1) + '" text-anchor="end" font-size="10" fill="rgba(255,159,10,.9)">峰值 ' + peak + '%</text>';
-                /* 时间轴 4 标 */
+                s += '<text x="' + (W - padX) + '" y="' + Math.max(y(peak) - 4, 10).toFixed(1) + '" text-anchor="end" font-size="10" fill="rgba(255,159,10,.9)">' + M.label + '峰值 ' + peak + M.unit + '</text>';
+                /* time axis */
                 for (var k = 0; k < 4; k++) {
                         var idx = Math.round(k / 3 * (N - 1));
                         s += '<text x="' + x(idx).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + (k === 0 ? 'start' : k === 3 ? 'end' : 'middle') + '" font-size="10" fill="rgba(128,128,128,.8)">' + hm(pts[idx].t) + '</text>';
                 }
-                s += '<text x="' + padX + '" y="12" font-size="10" fill="rgba(128,128,128,.8)">100%</text>';
-                s += '<text x="' + padX + '" y="' + y(50).toFixed(1) + '" dy="-4" font-size="10" fill="rgba(128,128,128,.8)">50%</text>';
+                s += '<text x="' + padX + '" y="12" font-size="10" fill="rgba(128,128,128,.8)">' + M.max + M.unit + '</text>';
+                s += '<text x="' + padX + '" y="' + y(M.grid[1]).toFixed(1) + '" dy="-4" font-size="10" fill="rgba(128,128,128,.8)">' + M.grid[1] + M.unit + '</text>';
                                 /* 悬停交互: 捕获层 + 十字线/圆点/提示组 (v3.1)
                  * 捕获层随每次重绘重建 → 事件监听器随元素销毁, 3h/24h 切换不残留 */
                 s += '<rect id="cb-hv-catch" x="' + padX + '" y="' + padT + '" width="' + (W - 2 * padX) + '" height="' + (H - padT - padB) + '" fill="transparent" style="cursor:crosshair;touch-action:none"/>' +
@@ -353,13 +361,13 @@ svg.innerHTML = s;
                         }
                 }
 
-                /* 统计小卡 */
-                var last = +pts[N - 1].c || 0;
+                /* stats */
+                var last = +pts[N - 1][M.field] || 0;
                 var st = document.getElementById('cb-cpu-stats');
                 if (st) st.innerHTML =
-                        '<div class="cb-cpu-st"><small>当前</small><b>' + last + '%</b></div>' +
-                        '<div class="cb-cpu-st"><small>平均</small><b>' + avg.toFixed(1) + '%</b></div>' +
-                        '<div class="cb-cpu-st"><small>峰值</small><b>' + peak + '%</b></div>';
+                        '<div class="cb-cpu-st"><small>当前</small><b>' + last + M.unit + '</b></div>' +
+                        '<div class="cb-cpu-st"><small>平均</small><b>' + avg.toFixed(1) + M.unit + '</b></div>' +
+                        '<div class="cb-cpu-st"><small>峰值</small><b>' + peak + M.unit + '</b></div>';
         }
 
         function openModal(range) {
@@ -369,12 +377,16 @@ svg.innerHTML = s;
                 ov.className = 'cb-cpu-ov'; ov.id = 'cb-cpu-modal';
                 ov.innerHTML =
                         '<div class="cb-cpu-card">' +
-                        '<div class="cb-cpu-head"><div class="cb-cpu-title">CPU 使用率</div>' +
+                        '<div class="cb-cpu-head"><div class="cb-cpu-title" id="cb-cpu-title">CPU 使用率</div>' +
                         '<button class="cb-cpu-x" aria-label="关闭">✕</button></div>' +
                         '<div class="cb-cpu-tabs">' +
                         '<button class="cb-cpu-tab" data-r="1">1 小时</button>' +
                         '<button class="cb-cpu-tab" data-r="3">3 小时</button>' +
                         '<button class="cb-cpu-tab" data-r="24">24 小时</button></div>' +
+                        '<div class="cb-cpu-tabs cb-cpu-metric-tabs">' +
+                        '<button class="cb-cpu-tab" data-m="cpu">CPU</button>' +
+                        '<button class="cb-cpu-tab" data-m="mem">内存</button>' +
+                        '<button class="cb-cpu-tab" data-m="temp">温度</button></div>' +
                         '<svg class="cb-cpu-svg" id="cb-cpu-svg"><text x="50%" y="50%" text-anchor="middle" font-size="12" opacity=".5">加载中…</text></svg>' +
                         '<div class="cb-cpu-stats" id="cb-cpu-stats"></div>' +
                         '</div>';
@@ -384,7 +396,10 @@ svg.innerHTML = s;
                         else if (e.target.closest('.cb-cpu-x')) closeModal();
                         else {
                                 var tab = e.target.closest('.cb-cpu-tab');
-                                if (tab) openModal(+tab.dataset.r);
+                                if (tab) {
+                                        if (tab.dataset.r) openModal(+tab.dataset.r);
+                                        else if (tab.dataset.m) { curMetric = tab.dataset.m; redrawChart(); }
+                                }
                         }
                 });
                 syncTabs();
@@ -399,9 +414,22 @@ svg.innerHTML = s;
                 });
         }
 
+        function redrawChart() {
+                var svg = document.getElementById('cb-cpu-svg');
+                if (!svg || !histCache) return;
+                var title = document.getElementById('cb-cpu-title');
+                if (title) title.textContent = METRICS[curMetric].label;
+                var pts = histCache.slice(-(curRange * 60));
+                drawChart(svg, pts);
+                syncTabs();
+        }
+
         function syncTabs() {
-                document.querySelectorAll('.cb-cpu-tab').forEach(function (t) {
+                document.querySelectorAll('.cb-cpu-tab[data-r]').forEach(function (t) {
                         t.classList.toggle('on', +t.dataset.r === curRange);
+                });
+                document.querySelectorAll('.cb-cpu-tab[data-m]').forEach(function (t) {
+                        t.classList.toggle('on', t.dataset.m === curMetric);
                 });
         }
 
