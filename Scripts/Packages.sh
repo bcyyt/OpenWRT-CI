@@ -483,7 +483,7 @@ cp "$GITHUB_WORKSPACE/Scripts/bcyyt-base-defaults" "$BB_DIR/files/bcyyt-base-def
 # router-tool patch 修正: 上游 luci 12-03 treewide(L.->ui./uci.) 后,
 # V 大 003(index.ut statusUI 行)与 004(hunk#4 L.itemlist)失配, 此处用
 # 对齐 b014e84(12-22)版文件的修正 hunk 覆盖, 语义与 V 大意图一致
-RT_DIR="./package/emortal/luci-app-router-tool/patches"
+RT_DIR="./package/viking/luci-app-router-tool/patches"
 [ -f "$RT_DIR/003-align-overview-port-traffic-counters.patch" ] && \
         cp "$GITHUB_WORKSPACE/Scripts/emortal-003-align.patch" "$RT_DIR/003-align-overview-port-traffic-counters.patch" && \
         echo "router-tool 003 patch: refreshed"
@@ -501,7 +501,7 @@ RT_DIR="./package/emortal/luci-app-router-tool/patches"
 # fullconenat-sonic 001 修正: 上游 Merge Official Source 把 luci-app-firewall
 # zones.js 里的 fullcone UI 块覆盖掉了(官方无此特性), V 大 patch 的删除侧
 # 已无对象; 去掉删除、保留其集中式 fullcone.addGlobal(s) 插入, 语义不变
-FC_PATCH="./package/emortal/luci-app-fullconenat-sonic/patches/001-integrate-firewall-zones.patch"
+FC_PATCH="./package/viking/luci-app-fullconenat-sonic/patches/001-integrate-firewall-zones.patch"
 [ -f "$FC_PATCH" ] && \
         cp "$GITHUB_WORKSPACE/Scripts/emortal-001-fullcone.patch" "$FC_PATCH" && \
         echo "fullconenat-sonic 001 patch: refreshed"
