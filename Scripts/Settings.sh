@@ -211,8 +211,8 @@ QOSRULES
 #===adash 历史曲线 + 日志持久化到 p31（重启不丢）===
 cat > ./package/base-files/files/etc/init.d/99-persist-tmp <<'PERSIST'
 #!/bin/sh /etc/rc.common
-# SBE1V1K: eMMC 128G 已就位，/tmp(RAM) 数据改为写盘持久化
-# adash 历史曲线(CPU/内存/温度) + 系统日志(daed/iptv-auth/geosite) 重启后保留
+# SBE1V1K: eMMC 128G 已就位，adash 历史曲线写盘持久化
+# adash-cgi v4.56 直接写 /mnt/mmcblk0p31/data/adash/，开机只需确保目录存在
 USE_PROCD=1
 START=99
 
@@ -220,16 +220,10 @@ start() {
         PD=/mnt/mmcblk0p31/data
         [ -b /dev/mmcblk0p31 ] || return 0
         mkdir -p "$PD/adash" "$PD/log/daed" "$PD/log/iptv-auth"
-        # adash 历史曲线：/tmp 软链到 p31（adash-cgi 写 /tmp/adash-sys-hist.txt 实际落盘）
-        for f in adash-sys-hist.txt adash-sys-hist.cpu adash-snap adash-cache.json adash-state.json adash-ppe.json; do
-                ln -sf "$PD/adash/$f" "/tmp/$f" 2>/dev/null
-        done
-        # 系统日志子目录软链到 p31
+        # 系统日志子目录软链到 p31（日志类数据量小，软链可行）
         for d in daed iptv-auth; do
                 [ -d /var/log/$d ] && { rm -rf /var/log/$d; ln -sf "$PD/log/$d" "/var/log/$d"; }
         done
-        # geosite-update.log 落盘
-        [ -f /var/log/geosite-update.log ] && { ln -sf "$PD/log/geosite-update.log" /var/log/geosite-update.log; }
 }
 PERSIST
 chmod +x ./package/base-files/files/etc/init.d/99-persist-tmp

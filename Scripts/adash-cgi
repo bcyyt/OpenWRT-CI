@@ -155,10 +155,9 @@ if [ -z "$QUERY_STRING" ] && [ -s /tmp/adash-cache.json ] && [ -s /tmp/adash-cac
     [ "$_sm_cage" -le 25 ] && { cat /tmp/adash-cache.json; exit 0; }
 fi
 
-# ===== CPU 24h 历史曲线（v4.55：纯 RAM 不落盘——重启后曲线从零重攒，
-#       换取 flash 零写入；页面端点读 RAM 副本，精度不受影响）=====
-SYS_HIST_TMP=/tmp/adash-sys-hist.txt
-SYS_HIST_CPU=/tmp/adash-sys-hist.cpu
+# ===== CPU 24h 历史曲线（v4.56：写盘持久化——eMMC 128G 就位，重启不丢）=====
+SYS_HIST_TMP=/mnt/mmcblk0p31/data/adash/adash-sys-hist.txt
+SYS_HIST_CPU=/mnt/mmcblk0p31/data/adash/adash-sys-hist.cpu
 SYS_HIST_WIN=86400
 
 # v4.16：CPU/内存/温度 24h 滚动采样（cron 每分钟，独立 CPU 窗口）
