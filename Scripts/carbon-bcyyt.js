@@ -314,8 +314,8 @@
                 s += '<rect id="cb-hv-catch" x="' + padX + '" y="' + padT + '" width="' + (W - 2 * padX) + '" height="' + (H - padT - padB) + '" fill="transparent" style="cursor:crosshair;touch-action:none"/>' +
                         '<g id="cb-cpu-hover" style="display:none" pointer-events="none">' +
                         '<line id="cb-hv-line" x1="0" x2="0" y1="' + padT + '" y2="' + (H - padB) + '" stroke="rgba(128,128,128,.45)" stroke-dasharray="2,3"/>' +
-                        '<g id="cb-hv-tip"><rect width="96" height="56" rx="7" ry="7" fill="rgba(15,23,42,.92)"/>' +
-                        '<text id="cb-hv-t" x="48" y="14" text-anchor="middle" font-size="11" fill="rgba(255,255,255,.75)"></text>' +
+                        '<g id="cb-hv-tip"><rect width="96" height="56" rx="7" ry="7" fill="rgba(255,255,255,.95)" stroke="rgba(128,128,128,.3)"/>' +
+                        '<text id="cb-hv-t" x="48" y="14" text-anchor="middle" font-size="11" fill="rgba(128,128,128,.8)"></text>' +
                         '<text id="cb-hv-c" x="12" y="30" font-size="11" fill="#0a84ff">CPU: </text>' +
                         '<text id="cb-hv-m" x="12" y="44" font-size="11" fill="#30d158">内存: </text>' +
                         '<text id="cb-hv-p" x="60" y="44" font-size="11" fill="#ff9f0a">温度: </text></g></g>';
@@ -362,13 +362,16 @@
                         catchEl.addEventListener('touchend', function () { hvHide(); });
                         }
                 }
-                /* stats: CPU/内存/温度 当前值 */
+                /* stats: 最高/平均/当前 (CPU) */
                 var lastP = pts[N - 1] || {};
+                var sumC = 0, maxC = 0;
+                pts.forEach(function (p) { var v = +p.c || 0; sumC += v; if (v > maxC) maxC = v; });
+                var avgC = (sumC / N).toFixed(1);
                 var st = document.getElementById('cb-cpu-stats');
                 if (st) st.innerHTML =
-                        '<div class="cb-cpu-st"><small>CPU</small><b>' + (+lastP.c || 0) + '%</b></div>' +
-                        '<div class="cb-cpu-st"><small>内存</small><b>' + (+lastP.m || 0) + '%</b></div>' +
-                        '<div class="cb-cpu-st"><small>温度</small><b>' + (+lastP.p || 0) + '°C</b></div>';
+                        '<div class="cb-cpu-st"><small>最高</small><b>' + maxC + '%</b></div>' +
+                        '<div class="cb-cpu-st"><small>平均</small><b>' + avgC + '%</b></div>' +
+                        '<div class="cb-cpu-st"><small>当前</small><b>' + (+lastP.c || 0) + '%</b></div>';
         }
 
         function hm(t) {
