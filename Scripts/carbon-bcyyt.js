@@ -96,11 +96,13 @@
                         'font-size:12px;padding:4px 14px;border-radius:99px;cursor:pointer}' +
                         '.cb-cpu-tab.on{background:var(--cb-accent,#0a84ff);border-color:var(--cb-accent,#0a84ff);color:#fff}' +
                         '.cb-cpu-svg{display:block;width:100%;height:190px}' +
-                        '.cb-cpu-stats{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}' +
-                        '.cb-cpu-st{flex:1;min-width:90px;border:1px solid var(--cb-border,#e5e5ea);border-radius:12px;' +
-                        'padding:8px 10px;text-align:center}' +
+                        '.cb-cpu-stats{display:flex;gap:10px;margin-top:10px}' +
+                        '.cb-stat-card{flex:1;border:1px solid var(--cb-border,#e5e5ea);border-radius:12px;padding:10px 6px;text-align:center}' +
+                        '.cb-stat-card .cb-stat-title{font-size:11px;font-weight:600;opacity:.7;margin-bottom:6px}' +
+                        '.cb-cpu-st{flex:1;min-width:50px}' +
                         '.cb-cpu-st small{display:block;opacity:.6;font-size:10px;margin-bottom:2px}' +
-                        '.cb-cpu-st b{font-size:15px;font-variant-numeric:tabular-nums}';
+                        '.cb-cpu-st b{font-size:14px;font-variant-numeric:tabular-nums}';
+
                 document.head.appendChild(st);
         }
 
@@ -314,11 +316,11 @@
                 s += '<rect id="cb-hv-catch" x="' + padX + '" y="' + padT + '" width="' + (W - 2 * padX) + '" height="' + (H - padT - padB) + '" fill="transparent" style="cursor:crosshair;touch-action:none"/>' +
                         '<g id="cb-cpu-hover" style="display:none" pointer-events="none">' +
                         '<line id="cb-hv-line" x1="0" x2="0" y1="' + padT + '" y2="' + (H - padB) + '" stroke="rgba(128,128,128,.45)" stroke-dasharray="2,3"/>' +
-                        '<g id="cb-hv-tip"><rect width="96" height="56" rx="7" ry="7" fill="rgba(255,255,255,.95)" stroke="rgba(128,128,128,.3)"/>' +
-                        '<text id="cb-hv-t" x="48" y="14" text-anchor="middle" font-size="11" fill="rgba(128,128,128,.8)"></text>' +
-                        '<text id="cb-hv-c" x="12" y="30" font-size="11" fill="#0a84ff">CPU: </text>' +
-                        '<text id="cb-hv-m" x="12" y="44" font-size="11" fill="#30d158">内存: </text>' +
-                        '<text id="cb-hv-p" x="60" y="44" font-size="11" fill="#ff9f0a">温度: </text></g></g>';
+                        '<g id="cb-hv-tip">' +
+                        '<text id="cb-hv-t" x="0" y="0" font-size="11" fill="rgba(128,128,128,.8)"></text>' +
+                        '<text id="cb-hv-c" x="0" y="14" font-size="11" fill="#0a84ff">CPU: </text>' +
+                        '<text id="cb-hv-m" x="0" y="28" font-size="11" fill="#30d158">内存: </text>' +
+                        '<text id="cb-hv-p" x="0" y="42" font-size="11" fill="#ff9f0a">温度: </text></g></g>';
                 svg.innerHTML = s;
                 /* hover */
                 var hov = svg.querySelector('#cb-cpu-hover');
@@ -340,9 +342,8 @@
                                 hov.style.display = '';
                                 hvLine.setAttribute('x1', px.toFixed(1));
                                 hvLine.setAttribute('x2', px.toFixed(1));
-                                var tw = 96, tx = Math.max(padX, Math.min(W - padX - tw, px - tw / 2));
-                                var ty = 16;
-                                hvTip.setAttribute('transform', 'translate(' + tx.toFixed(1) + ',' + ty + ')');
+                                var tx = Math.max(padX, Math.min(W - padX - 60, px - 30));
+                                hvTip.setAttribute('transform', 'translate(' + tx.toFixed(1) + ',2)');
                                 hvT.textContent = hm(pts[i].t);
                                 hvC.textContent = 'CPU: ' + (+pts[i].c || 0) + '%';
                                 hvM.textContent = '内存: ' + (+pts[i].m || 0) + '%';
@@ -362,16 +363,32 @@
                         catchEl.addEventListener('touchend', function () { hvHide(); });
                         }
                 }
-                /* stats: 最高/平均/当前 (CPU) */
+                /* stats: CPU/内存/温度 各 最高/平均/当前 */
                 var lastP = pts[N - 1] || {};
-                var sumC = 0, maxC = 0;
-                pts.forEach(function (p) { var v = +p.c || 0; sumC += v; if (v > maxC) maxC = v; });
-                var avgC = (sumC / N).toFixed(1);
+                var sC=0,sM=0,sP=0,mC=0,mM=0,mP=0;
+                pts.forEach(function (p) {
+                        var c=+p.c||0,m=+p.m||0,pv=+p.p||0;
+                        sC+=c;sM+=m;sP+=pv;
+                        if(c>mC)mC=c;if(m>mM)mM=m;if(pv>mP)mP=pv;
+                });
+                var aC=(sC/N).toFixed(1),aM=(sM/N).toFixed(1),aP=(sP/N).toFixed(1);
                 var st = document.getElementById('cb-cpu-stats');
                 if (st) st.innerHTML =
-                        '<div class="cb-cpu-st"><small>最高</small><b>' + maxC + '%</b></div>' +
-                        '<div class="cb-cpu-st"><small>平均</small><b>' + avgC + '%</b></div>' +
-                        '<div class="cb-cpu-st"><small>当前</small><b>' + (+lastP.c || 0) + '%</b></div>';
+                        '<div class="cb-stat-card"><div class="cb-stat-title">CPU</div>' +
+                        '<div class="cb-cpu-st"><small>最高</small><b>'+mC+'%</b></div>' +
+                        '<div class="cb-cpu-st"><small>平均</small><b>'+aC+'%</b></div>' +
+                        '<div class="cb-cpu-st"><small>当前</small><b>'+(+lastP.c||0)+'%</b></div>' +
+                        '</div>' +
+                        '<div class="cb-stat-card"><div class="cb-stat-title">内存</div>' +
+                        '<div class="cb-cpu-st"><small>最高</small><b>'+mM+'%</b></div>' +
+                        '<div class="cb-cpu-st"><small>平均</small><b>'+aM+'%</b></div>' +
+                        '<div class="cb-cpu-st"><small>当前</small><b>'+(+lastP.m||0)+'%</b></div>' +
+                        '</div>' +
+                        '<div class="cb-stat-card"><div class="cb-stat-title">温度</div>' +
+                        '<div class="cb-cpu-st"><small>最高</small><b>'+mP+'°C</b></div>' +
+                        '<div class="cb-cpu-st"><small>平均</small><b>'+aP+'°C</b></div>' +
+                        '<div class="cb-cpu-st"><small>当前</small><b>'+(+lastP.p||0)+'°C</b></div>' +
+                        '</div>';
         }
 
         function hm(t) {
