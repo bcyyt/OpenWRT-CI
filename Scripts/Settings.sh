@@ -208,6 +208,32 @@ uci add $C flow_rule; uci set $C.@flow_rule[-1].name='王者语音（9681/9921�
 exit 0
 QOSRULES
 
+#===adash 历史曲线 + 日志持久化到 p31（重启不丢）===
+cat > ./package/base-files/files/etc/init.d/99-persist-tmp <<'PERSIST'
+#!/bin/sh /etc/rc.common
+# SBE1V1K: eMMC 128G 已就位，/tmp(RAM) 数据改为写盘持久化
+# adash 历史曲线(CPU/内存/温度) + 系统日志(daed/iptv-auth/geosite) 重启后保留
+USE_PROCD=1
+START=99
+
+start() {
+        PD=/mnt/mmcblk0p31/data
+        [ -b /dev/mmcblk0p31 ] || return 0
+        mkdir -p "$PD/adash" "$PD/log/daed" "$PD/log/iptv-auth"
+        # adash 历史曲线：/tmp 软链到 p31（adash-cgi 写 /tmp/adash-sys-hist.txt 实际落盘）
+        for f in adash-sys-hist.txt adash-sys-hist.cpu adash-snap adash-cache.json adash-state.json adash-ppe.json; do
+                ln -sf "$PD/adash/$f" "/tmp/$f" 2>/dev/null
+        done
+        # 系统日志子目录软链到 p31
+        for d in daed iptv-auth; do
+                [ -d /var/log/$d ] && { rm -rf /var/log/$d; ln -sf "$PD/log/$d" "/var/log/$d"; }
+        done
+        # geosite-update.log 落盘
+        [ -f /var/log/geosite-update.log ] && { ln -sf "$PD/log/geosite-update.log" /var/log/geosite-update.log; }
+}
+PERSIST
+chmod +x ./package/base-files/files/etc/init.d/99-persist-tmp
+
 
 #===DNS 上游固化（2026-11-19）：dnsmasq → AliDNS 双上游并发 + 大缓存，开机首启/升级后自动生效===
 # 注：daed 对 53 端口仅计数放行（不劫持不代理），DNS 全链路走 dnsmasq → AliDNS 直连
