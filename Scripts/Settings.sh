@@ -417,6 +417,15 @@ case "$WRT_CONFIG" in
         # 约 +80~90M，rootfs 分区 256M（现镜像压缩 ~40M）装得下；cgroup v2/veth
         # 等 kmod 由 dockerd 依赖链自动编入。镜像卷存放建议挂大分区。
         echo "CONFIG_PACKAGE_luci-app-dockerman=y" >> ./.config
+        # ZMesh (2026-12-28): 异构 Mesh 主控，zmeshd + owrt_ubus/aimesh/easymesh 模块
+        # 零注入纳管下游 OpenWrt/QWRT/华硕节点，SBE1V1K 做控制平面无需 WiFi
+        echo "CONFIG_PACKAGE_zmeshd=y" >> ./.config
+        echo "CONFIG_PACKAGE_zmesh-ctl=y" >> ./.config
+        echo "CONFIG_PACKAGE_luci-app-zmesh=y" >> ./.config
+        echo "CONFIG_ZMESH_BUILTIN_OWRT_UBUS=y" >> ./.config
+        echo "CONFIG_ZMESH_BUILTIN_AIMESH=y" >> ./.config
+        echo "CONFIG_ZMESH_BUILTIN_EASYMESH=y" >> ./.config
+        echo "CONFIG_ZMESH_BUILTIN_ZTE_OEM=y" >> ./.config
         # 2026-11-18: daed 全面接管代理，openclash 移出固件（运行时也可 apk del）
         ;;
   MEDIATEK-S20P-*)
@@ -450,6 +459,14 @@ case "$WRT_CONFIG" in
         if [ "$WRT_CONFIG" != "LEDE-IPQ95XX-WIFI-NO" ]; then
                 echo "CONFIG_PACKAGE_luci-app-dockerman=y" >> ./.config
         fi
+        # ZMesh（2026-12-28）：同 IPQ95XX 块说明，WIFI-NO 线也编入（主控无需 WiFi）
+        echo "CONFIG_PACKAGE_zmeshd=y" >> ./.config
+        echo "CONFIG_PACKAGE_zmesh-ctl=y" >> ./.config
+        echo "CONFIG_PACKAGE_luci-app-zmesh=y" >> ./.config
+        echo "CONFIG_ZMESH_BUILTIN_OWRT_UBUS=y" >> ./.config
+        echo "CONFIG_ZMESH_BUILTIN_AIMESH=y" >> ./.config
+        echo "CONFIG_ZMESH_BUILTIN_EASYMESH=y" >> ./.config
+        echo "CONFIG_ZMESH_BUILTIN_ZTE_OEM=y" >> ./.config
         #设备定义剥无线包：ath12k 固件 blob + 校准数据。
         #DEVICE_PACKAGES 是镜像级依赖，config 负选项拦不住，必须改 .mk；
         #保留风扇/LED/RTL8261 万兆 PHY 四件套

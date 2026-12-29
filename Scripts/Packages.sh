@@ -106,6 +106,14 @@ WRT_ROOT=$PWD
         && echo "carbon Makefile syntax: OK" \
         || { echo "carbon Makefile syntax FAILED:"; head -5 /tmp/cb_syntax.err; echo "FATAL: carbon 主题包 Makefile 语法错误，提前终止避免浪费整轮编译"; exit 1; }
 fi
+
+#=== ZMesh: 注入 zmeshd + luci-app-zmesh 到构建树 ===
+ZM_DIR="./package/fxfall/zmesh"
+mkdir -p "$ZM_DIR"
+cp -a "$GITHUB_WORKSPACE/Scripts/zmesh/zmesh/." "$ZM_DIR/"
+cp -a "$GITHUB_WORKSPACE/Scripts/zmesh/luci-app-zmesh/." "$ZM_DIR/luci-app-zmesh/"
+echo "zmesh: 源码已注入 package/fxfall/zmesh (zmeshd + luci-app-zmesh)"
+
 [ -f "$ARGON_CSS" ] && grep -q 'login-page footer{display:none' "$ARGON_CSS" && \
         echo "argon: 登录页手机键盘防遮挡 CSS 已追加（坑6）"
 UPDATE_PACKAGE "aurora" "eamonxg/luci-theme-aurora" "master"
