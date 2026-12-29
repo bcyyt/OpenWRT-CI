@@ -1112,8 +1112,10 @@ function put_extra_ap(sn, dev, opts, sec) {
 		del_if_set(sn, 'macfilter');
 		del_if_set(sn, 'maclist');
 	}
-	/* Old printers and cameras fail on the Wi-Fi 6/7 parts of the beacon */
-	if (g.wifi5_compat == '1' && index(sn, 'zmesh_guest_') != 0)
+	/* Old printers and cameras fail on the Wi-Fi 6/7 parts of the beacon.
+	 * wifi5_compat applies to guest + IoT + extra APs (SSID index 3, 4),
+	 * primary BSS is handled outside put_extra_ap */
+	if (g.wifi5_compat == '1')
 		set_list_if_diff(sn, 'hostapd_bss_options', [ 'disable_11ax=1', 'disable_11be=1' ]);
 	else
 		del_if_set(sn, 'hostapd_bss_options');

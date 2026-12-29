@@ -428,21 +428,16 @@ function extnodes() {
                 }
         }
 
-        /* Mesh 节点名: 优先 zmesh get_dashboard, 回退 zte-wifi uci
+        /* Mesh 节点名: zmesh 缓存文件 + zte-wifi UCI 合并
          * 网关IP→ARP→MAC 预建映射, 芯片按MAC直接命中 */
         let zteByMac = {};
         let zteByIp = {};
-        /* zmesh: popen ubus call luci.zmesh get_dashboard 取节点 ip+name
-         * (rpcd 内不能直接调 ubus, 用子进程; get_dashboard 返回处理后的 nodes) */
-        let zmeshOk = false;
+        /* zmesh: 读缓存文件(后台脚本每30s更新, 避免 rpcd 内 popen ubus 阻塞) */
         try {
-                let _p = popen('ubus call luci.zmesh get_dashboard 2>/dev/null');
-                if (_p) {
-                        let _raw = _p.read('all');
-                        _p.close();
+                let _raw = readfile('/tmp/zmesh-nodes.json', 65536) ?? '';
+                if (length(_raw)) {
                         let _d = json(_raw);
                         if (type(_d?.nodes) == 'array') {
-                                zmeshOk = true;
                                 for (let n in _d.nodes) {
                                         if (type(n?.ip) != 'string' || type(n?.name) != 'string')
                                                 continue;
@@ -453,18 +448,18 @@ function extnodes() {
                                 }
                         }
                 }
-        } catch (e) { /* zmesh 未装/未运行, 回退 */ }
-        /* 回退: zte-wifi uci */
-        if (!zmeshOk) {
-                cursor().foreach('zte-wifi', 'node', (n) => {
-                        if (type(n?.ip) != 'string' || type(n?.name) != 'string')
-                                return;
+        } catch (e) { /* 缓存文件不存在 */ }
+        /* zte-wifi UCI: 合并补充（过渡期节点尚未迁入 zmesh） */
+        cursor().foreach('zte-wifi', 'node', (n) => {
+                if (type(n?.ip) != 'string' || type(n?.name) != 'string')
+                        return;
+                if (!zteByIp[n.ip]) {
                         zteByIp[n.ip] = n.name;
                         let am = arpByIp[n.ip];
                         let v = am ? norm_mac(am) : null;
                         if (v) zteByMac[v] = n.name;
-                });
-        }
+                }
+        });
 
         for (let f in (lsdir(TOPOEXT_DIR) ?? [])) {
                 if (!match(f, /^[0-9.]+\.json$/))
