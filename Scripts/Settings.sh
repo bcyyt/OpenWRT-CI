@@ -423,6 +423,11 @@ case "$WRT_CONFIG" in
         echo "CONFIG_ZMESH_BUILTIN_AIMESH=y" >> ./.config
         echo "CONFIG_ZMESH_BUILTIN_EASYMESH=y" >> ./.config
         echo "CONFIG_ZMESH_BUILTIN_ZTE_OEM=y" >> ./.config
+        # zte-wifi 已卸载：从设备定义 DEVICE_PACKAGES 移除（config 负选项拦不住镜像级依赖）
+        [ -f target/linux/qualcommbe/image/ipq95xx.mk ] && sed -i \
+                '/^define Device\/askey_sbe1v1k$/,/^endef$/{
+                        s/zte-wifi //g
+                }' target/linux/qualcommbe/image/ipq95xx.mk
         # 2026-11-18: daed 全面接管代理，openclash 移出固件（运行时也可 apk del）
         ;;
   MEDIATEK-S20P-*)
@@ -470,6 +475,7 @@ case "$WRT_CONFIG" in
                 '/^define Device\/askey_sbe1v1k$/,/^endef$/{
                         s/ipq-wifi-askey_sbe1v1k //g
                         s/ath12k-firmware-qcn9274-ddwrt //g
+                        s/zte-wifi //g
                 }' target/linux/qualcommbe/image/ipq95xx.mk
         #双保险：防止固件/校准包从其它依赖链回流
         echo "CONFIG_PACKAGE_ath12k-firmware-qcn9274-ddwrt=n" >> ./.config
