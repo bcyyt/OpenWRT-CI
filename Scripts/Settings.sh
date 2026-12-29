@@ -428,8 +428,8 @@ case "$WRT_CONFIG" in
                 '/^define Device\/askey_sbe1v1k$/,/^endef$/{
                         s/zte-wifi //g
                 }' target/linux/qualcommbe/image/ipq95xx.mk
-        # 全局清除兜底
-        [ -f target/linux/qualcommbe/image/ipq95xx.mk ] && sed -i 's/zte-wifi //g' target/linux/qualcommbe/image/ipq95xx.mk
+        # 全局删除兜底
+        [ -f target/linux/qualcommbe/image/ipq95xx.mk ] && sed -i '/zte-wifi/d' target/linux/qualcommbe/image/ipq95xx.mk
         # 2026-11-18: daed 全面接管代理，openclash 移出固件（运行时也可 apk del）
         ;;
   MEDIATEK-S20P-*)
@@ -479,8 +479,8 @@ case "$WRT_CONFIG" in
                         s/ath12k-firmware-qcn9274-ddwrt //g
                         s/zte-wifi //g
                 }' target/linux/qualcommbe/image/ipq95xx.mk
-        # 双保险：全局清除 zte-wifi（防止 sed 模式不匹配）
-        [ -f target/linux/qualcommbe/image/ipq95xx.mk ] && sed -i 's/zte-wifi //g' target/linux/qualcommbe/image/ipq95xx.mk
+        # 双保险：删除包含 zte-wifi 的整行（最可靠）
+        [ -f target/linux/qualcommbe/image/ipq95xx.mk ] && sed -i '/zte-wifi/d' target/linux/qualcommbe/image/ipq95xx.mk
         #双保险：防止固件/校准包从其它依赖链回流
         echo "CONFIG_PACKAGE_ath12k-firmware-qcn9274-ddwrt=n" >> ./.config
         echo "CONFIG_PACKAGE_ipq-wifi-askey_sbe1v1k=n" >> ./.config
