@@ -247,7 +247,10 @@ static size_t zte_acd_build_ssid(const struct zmesh_host_fronthaul *fh,
 		const struct zmesh_host_bss *b = &hb->bss[q->ssid_idx];
 
 		e += zte_put_sub_u8(g_acd_rsp + e, ZTE_ACD_T_SSID_IDX, q->ssid_idx);
-		e += zte_put_sub_u8(g_acd_rsp + e, ZTE_ACD_T_SSID_EN, 1U);
+		/* SSID_EN=0 for empty slot (guest disabled): tells ZTE "no SSID
+		 * at this index" without creating an AP. IoT at index 2 still
+		 * gets SSID_EN=1 and is recognized as the IoT slot. */
+		e += zte_put_sub_u8(g_acd_rsp + e, ZTE_ACD_T_SSID_EN, b->ssid[0] ? 1U : 0U);
 		e += zte_put_sub_u32(g_acd_rsp + e, ZTE_ACD_T_ACL_POL,
 				     (b->acl_policy <= ZMESH_HOST_ACL_DENY) ?
 				     b->acl_policy : ZMESH_HOST_ACL_OFF);

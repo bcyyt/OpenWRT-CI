@@ -169,7 +169,9 @@ generate_json_config() {
 	config_get guest_ssid global guest_ssid ''
 	config_get guest_key global guest_key ''
 	[ -n "$guest_key" ] || config_get guest_key global guest_passphrase ''
-	[ "$guest_enabled" -eq 1 ] || guest_ssid=""
+	# guest_ssid kept in JSON even when guest_enabled=0: reserves BSS slot
+	# index 1 so IoT lands on index 2 (ZTE firmware IoT slot).
+	# Guest AP itself stays disabled via sync-local-wifi.uc (guest_enabled check).
 	config_get_bool iot_enabled global iot_enabled 0
 	config_get iot_ssid global iot_ssid ''
 	config_get iot_key global iot_key ''
@@ -286,6 +288,7 @@ generate_json_config() {
   "beacon_interval": $beacon_interval,
   "guest_ssid": "$(json_escape "$guest_ssid")",
   "guest_key": "$(json_escape "$guest_key")",
+  "guest_enabled": $guest_enabled,
   "iot_ssid": "$(json_escape "$iot_ssid")",
   "iot_key": "$(json_escape "$iot_key")",
   "acl_mode": "$(json_escape "$acl_mode")",

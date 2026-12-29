@@ -519,8 +519,15 @@ static void fronthaul_rebuild(struct zmeshd_state *st)
 		p->acl_policy = (st->fh.acl_cnt > 0U) ? st->fh_cfg.acl_policy :
 							 ZMESH_HOST_ACL_OFF;
 		hb->bss_count = 1U;
-		if (b <= 1U && st->fh_cfg.guest.ssid[0] != '\0')
-			hb->bss[hb->bss_count++] = st->fh_cfg.guest;
+		/* Always include guest slot (even empty) so IoT lands on index 2.
+		 * When guest_enabled=0: clear guest SSID so ACD sends SSID_EN=0,
+		 * ZTE firmware sees "no SSID at index 1" and doesn't create an AP. */
+		if (b <= 1U && st->fh_cfg.guest.ssid[0] != '\0') {
+			struct zmesh_host_bss g = st->fh_cfg.guest;
+			if (!st->fh_cfg.guest_enabled)
+				g.ssid[0] = '\0';
+			hb->bss[hb->bss_count++] = g;
+		}
 		if (b == 0U && st->fh_cfg.iot.ssid[0] != '\0')
 			hb->bss[hb->bss_count++] = st->fh_cfg.iot;
 	}
@@ -562,6 +569,7 @@ static void load_fronthaul_config(struct zmeshd_state *st, const char *buf)
 		st->fh_cfg.hidden = bv;
 	st->fh.wifi5_compat = (json_get_bool(buf, "wifi5_compat", &bv) && bv);
 	st->fh_cfg.zte_acd = (json_get_bool(buf, "zte_acd", &bv) && bv);
+	st->fh_cfg.guest_enabled = (json_get_bool(buf, "guest_enabled", &bv) && bv);
 	st->fh_cfg.easymesh_std = (json_get_str(buf, "arch_mode", s, sizeof(s)) &&
 				   strcmp(s, "easymesh_std") == 0);
 	if (!json_get_str(buf, "local_model", st->fh_cfg.local_model,

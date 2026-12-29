@@ -431,7 +431,6 @@ function extnodes() {
         /* Mesh 节点名: zmesh 缓存文件 + zte-wifi UCI 合并
          * 网关IP→ARP→MAC 预建映射, 芯片按MAC直接命中 */
         let zteByMac = {};
-        let zteByIp = {};
         /* zmesh: 读缓存文件(后台脚本每30s更新, 避免 rpcd 内 popen ubus 阻塞) */
         try {
                 let _raw = readfile('/tmp/zmesh-nodes.json', 65536) ?? '';
