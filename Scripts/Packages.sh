@@ -426,18 +426,7 @@ ifeq (\$(ARCH),arm)
   PKG_HASH:=$NATFRP_HASH_armv7
 endif"
 
-#===zte-wifi（ZTE mesh 无线客户端详情）：自编组件独立成包（原先随 statusfw-patch 注入，statusfw 已按需求删除）===
-ZTE_DIR="./package/bcyyt/zte-wifi"
-mkdir -p "$ZTE_DIR/files"
-cp "$GITHUB_WORKSPACE/Scripts/inject/zte-wifi.Makefile" "$ZTE_DIR/Makefile"
-for zf in zte-wifi.py zte-initd zteinfo-cgi.sh zte-wifi-view.js zte-menu.json zte-acl.json zte-default-config; do
-        cp "$GITHUB_WORKSPACE/Scripts/$zf" "$ZTE_DIR/files/$zf" || echo "zte-wifi: $zf missing"
-done
-#语法自检（包目录内执行）
-WRT_ROOT=$PWD
-(cd "$ZTE_DIR" && make --no-print-directory -f Makefile TOPDIR="$WRT_ROOT" INCLUDE_DIR="$WRT_ROOT/include" -n >/dev/null 2>/tmp/zte_syntax.err) \
-        && echo "zte-wifi Makefile syntax: OK" \
-        || { echo "zte-wifi Makefile syntax FAILED:"; head -5 /tmp/zte_syntax.err; }
+#===zte-wifi 已卸载（2026-12-29）：概览页 mesh 节点名改走 zmesh get_dashboard===
 
 #===luci-app-fanctl（SBE1V1K 风扇双通道调速 CPU/PHY + 六源监测）：自编组件独立成包（2026-12-05 实机 v12 版）===
 FANCTL_DIR="./package/bcyyt/luci-app-fanctl"
