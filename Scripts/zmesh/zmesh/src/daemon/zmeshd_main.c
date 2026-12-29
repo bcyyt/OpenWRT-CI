@@ -266,6 +266,7 @@ struct zmeshd_state {
 		 * agent gets the single-TLV M2 and ACD queries are ignored.
 		 */
 		bool                   zte_acd;
+		bool                   guest_enabled;
 		bool                   easymesh_std;
 		bool                   zte_peer_seen;
 		char                   local_model[64];
