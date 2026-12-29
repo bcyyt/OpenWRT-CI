@@ -398,10 +398,7 @@ case "$WRT_CONFIG" in
         else
                 echo "CONFIG_PACKAGE_luci-app-adash=y" >> ./.config
         fi
-        # zte-wifi（2026-11-29 Carbon 线回归）：Carbon 仪表盘客户端列表已接入
-        # zteinfo 徽章层（节点名/频段/实时速率/在线时长，menu-carbon.js 数据源），
-        # 全主题线统一编入；argon 线 adash 徽章同源
-        echo "CONFIG_PACKAGE_zte-wifi=y" >> ./.config
+        # zte-wifi 已卸载（2026-12-29）：概览页 mesh 节点名改走 zmesh get_dashboard
         # luci-app-fanctl（2026-12-05）：SBE1V1K 风扇调速独立包（Packages.sh 组装，
         # v15 平滑斜坡+PHY 应急）。daemon 内置 compatible 机型检测，非 SBE1V1K 空载退出，
         # 全 IPQ95XX 线编入无副作用。此前缺失此勾选导致镜像装配 no such package（#56 失败根因）
@@ -446,8 +443,7 @@ case "$WRT_CONFIG" in
         elif [[ "$WRT_THEME" = "argon" || "$WRT_THEME" = "carbon" ]]; then
                 echo "CONFIG_PACKAGE_luci-app-adash=y" >> ./.config
         fi
-        # zte-wifi（2026-11-29 Carbon 线回归）：全主题线统一编入（见 IPQ95XX 块注释）
-        echo "CONFIG_PACKAGE_zte-wifi=y" >> ./.config
+        # zte-wifi 已卸载（2026-12-29）：同 IPQ95XX 块说明
         # luci-app-fanctl（2026-12-05）：SBE1V1K 主力线必编（同 IPQ95XX 块说明）
         echo "CONFIG_PACKAGE_luci-app-fanctl=y" >> ./.config
         # ledctl（2026-12-05）：RGB 状态灯效，WIFI-NO 主力线必编
