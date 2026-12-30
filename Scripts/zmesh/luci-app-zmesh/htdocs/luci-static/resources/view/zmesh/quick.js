@@ -133,9 +133,29 @@ return view.extend({
 		}
 		scInput.addEventListener('change', syncSmartConnectUi);
 
-		var band2gChk = E('input', { 'type': 'checkbox', 'checked': cfg.band_2g_disabled ? null : 'checked' });
-		var band5gChk = E('input', { 'type': 'checkbox', 'checked': cfg.band_5g_disabled ? null : 'checked' });
-		var hiddenChk = E('input', { 'type': 'checkbox', 'checked': cfg.hidden ? 'checked' : null });
+	var band2gChk = E('input', { 'type': 'checkbox', 'checked': cfg.band_2g_disabled ? null : 'checked' });
+	var band5gChk = E('input', { 'type': 'checkbox', 'checked': cfg.band_5g_disabled ? null : 'checked' });
+	var hiddenChk = E('input', { 'type': 'checkbox', 'checked': cfg.hidden ? 'checked' : null });
+
+	/* Default channel width and channel for dispatching to agent nodes */
+	var CHAN_WIDTH_2G = [ '', '20', '40' ];
+	var CHAN_WIDTH_5G = [ '', '20', '40', '80', '160', '320' ];
+	var CHAN_WIDTH_LABELS = { '': _('Auto / Follow Node'), '20': '20 MHz', '40': '40 MHz', '80': '80 MHz', '160': '160 MHz', '320': '320 MHz' };
+	var CHAN_2G = [ '', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14' ];
+	var CHAN_5G = [ '', '36', '40', '44', '48', '52', '56', '60', '64', '100', '104', '108', '112', '116', '120', '124', '128', '132', '136', '140', '144', '149', '153', '157', '161', '165' ];
+
+	var cw2gSel = E('select', { 'class': 'zmesh-select' }, CHAN_WIDTH_2G.map(function(w) {
+		return E('option', { 'value': w, 'selected': String(cfg.channel_width_2g || '') === w ? 'selected' : null }, CHAN_WIDTH_LABELS[w]);
+	}));
+	var cw5gSel = E('select', { 'class': 'zmesh-select' }, CHAN_WIDTH_5G.map(function(w) {
+		return E('option', { 'value': w, 'selected': String(cfg.channel_width_5g || '') === w ? 'selected' : null }, CHAN_WIDTH_LABELS[w]);
+	}));
+	var ch2gSel = E('select', { 'class': 'zmesh-select' }, CHAN_2G.map(function(c) {
+		return E('option', { 'value': c, 'selected': String(cfg.channel_2g || '') === c ? 'selected' : null }, c === '' ? _('Auto / Follow Node') : c);
+	}));
+	var ch5gSel = E('select', { 'class': 'zmesh-select' }, CHAN_5G.map(function(c) {
+		return E('option', { 'value': c, 'selected': String(cfg.channel_5g || '') === c ? 'selected' : null }, c === '' ? _('Auto / Follow Node') : c);
+	}));
 
 		var wifi5CompatChk = E('input', { 'type': 'checkbox', 'checked': cfg.wifi5_compat ? 'checked' : null });
 
@@ -272,6 +292,7 @@ return view.extend({
 			[
 				archSel, ssidInput, keyInput, showPwd, encSel, scInput,
 				band2gChk, band5gChk,
+				cw2gSel, cw5gSel, ch2gSel, ch5gSel,
 				ssid5gInput, key5gInput, showPwd5g, enc5gSel,
 				ssid5ghInput, key5ghInput, showPwd5gh, enc5ghSel,
 				hiddenChk, wifi5CompatChk, iotEn, iotSsid, iotKey,
@@ -294,25 +315,29 @@ return view.extend({
 				var wantOn = !!enInput.checked;
 				saveBtn.setAttribute('disabled', 'disabled');
 				api.saveQuick({
-					enabled: wantOn,
-					arch_mode: archSel.value,
-					role: roleSel.value,
-					fttr_cascade: fttrCascadeChk.checked,
-					ssid: ssidInput.value,
-					key: keyInput.value,
-					encryption: encSel.value,
-					ssid_5g: ssid5gInput.value,
-					key_5g: key5gInput.value,
-					encryption_5g: enc5gSel.value,
-					ssid_5gh: ssid5ghInput.value,
-					key_5gh: key5ghInput.value,
-					encryption_5gh: enc5ghSel.value,
-					band_2g_disabled: !band2gChk.checked,
-					band_5g_disabled: !band5gChk.checked,
-					hidden: hiddenChk.checked,
-					smart_connect: scInput.checked,
-					wifi5_compat: wifi5CompatChk.checked,
-					iot_enabled: iotEn.checked,
+				enabled: wantOn,
+				arch_mode: archSel.value,
+				role: roleSel.value,
+				fttr_cascade: fttrCascadeChk.checked,
+				ssid: ssidInput.value,
+				key: keyInput.value,
+				encryption: encSel.value,
+				ssid_5g: ssid5gInput.value,
+				key_5g: key5gInput.value,
+				encryption_5g: enc5gSel.value,
+				ssid_5gh: ssid5ghInput.value,
+				key_5gh: key5ghInput.value,
+				encryption_5gh: enc5ghSel.value,
+				band_2g_disabled: !band2gChk.checked,
+				band_5g_disabled: !band5gChk.checked,
+				hidden: hiddenChk.checked,
+				smart_connect: scInput.checked,
+				wifi5_compat: wifi5CompatChk.checked,
+				channel_width_2g: cw2gSel.value,
+				channel_width_5g: cw5gSel.value,
+				channel_2g: ch2gSel.value,
+				channel_5g: ch5gSel.value,
+				iot_enabled: iotEn.checked,
 					iot_ssid: iotSsid.value,
 					iot_key: iotKey.value,
 					guest_enabled: guestEn.checked,
@@ -384,7 +409,12 @@ return view.extend({
 							E('div', { 'class': 'zmesh-sub' }, _('Applies to this unit and all nodes. To switch a band off on one node only, use the Nodes page.'))
 						])
 					]),
-					E('div', { 'class': 'zmesh-row' }, [
+					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('2.4G Default Channel Width')), cw2gSel ]),
+					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('5G Default Channel Width')), cw5gSel ]),
+					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('2.4G Default Channel')), ch2gSel ]),
+					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('5G Default Channel')), ch5gSel ]),
+		E('div', { 'class': 'zmesh-sub', 'style': 'margin-top:4px;' }, _('Default channel width and channel are dispatched to agent nodes. "Auto / Follow Node" keeps the setting of each node unchanged.')),
+		E('div', { 'class': 'zmesh-row' }, [
 						E('label', {}, _('Smart Connect (Dual-Band Merge)')),
 						E('label', { 'style': 'font-size:12.5px;color:var(--zmesh-muted);display:flex;align-items:center;gap:6px;' }, [
 							scInput,

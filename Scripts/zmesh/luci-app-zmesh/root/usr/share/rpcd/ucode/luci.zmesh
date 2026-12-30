@@ -3054,8 +3054,12 @@ const methods = {
 				ssid_5gh: g.ssid_5gh || '',
 				key_5gh: (g.key_5gh != null) ? ('' + g.key_5gh) : ((g.key_5g != null) ? ('' + g.key_5g) : key_val),
 				encryption_5gh: g.encryption_5gh || g.encryption_5g || enc_base,
-				hidden: g.hidden == '1',
-				band_2g_disabled: g.band_2g_disabled == '1',
+			hidden: g.hidden == '1',
+			channel_width_2g: g.channel_width_2g || '',
+			channel_width_5g: g.channel_width_5g || '',
+			channel_2g: g.channel_2g || '',
+			channel_5g: g.channel_5g || '',
+			band_2g_disabled: g.band_2g_disabled == '1',
 				band_5g_disabled: g.band_5g_disabled == '1',
 				smart_connect: g.smart_connect != '0',
 				essid_suffix: sfx,
@@ -3367,9 +3371,19 @@ const methods = {
 						encryption: eb_enc,
 						hidden: !!eb.hidden,
 						isolate: !!eb.isolate
-					});
-				}
+				});
 			}
+			}
+
+			/* Default channel width and channel for agent nodes */
+			const VALID_CW_2G = [ '', '20', '40' ];
+			const VALID_CW_5G = [ '', '20', '40', '80', '160', '320' ];
+			const VALID_CH_2G = [ '', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14' ];
+			const VALID_CH_5G = [ '', '36', '40', '44', '48', '52', '56', '60', '64', '100', '104', '108', '112', '116', '120', '124', '128', '132', '136', '140', '144', '149', '153', '157', '161', '165' ];
+			const cw2g = (p.channel_width_2g in VALID_CW_2G) ? p.channel_width_2g : '';
+			const cw5g = (p.channel_width_5g in VALID_CW_5G) ? p.channel_width_5g : '';
+			const ch2g = (p.channel_2g in VALID_CH_2G) ? p.channel_2g : '';
+			const ch5g = (p.channel_5g in VALID_CH_5G) ? p.channel_5g : '';
 
 			const uci = cursor();
 			uci.load('zmesh');
@@ -3436,8 +3450,12 @@ const methods = {
 					uci.delete('zmesh', 'global', 'ssid_5gh');
 				}
 			}
-			uci.set('zmesh', 'global', 'hidden', p.hidden ? '1' : '0');
-			uci.set('zmesh', 'global', 'smart_connect', sc ? '1' : '0');
+		uci.set('zmesh', 'global', 'hidden', p.hidden ? '1' : '0');
+		uci.set('zmesh', 'global', 'channel_width_2g', cw2g);
+		uci.set('zmesh', 'global', 'channel_width_5g', cw5g);
+		uci.set('zmesh', 'global', 'channel_2g', ch2g);
+		uci.set('zmesh', 'global', 'channel_5g', ch5g);
+		uci.set('zmesh', 'global', 'smart_connect', sc ? '1' : '0');
 			uci.set('zmesh', 'global', 'essid_suffix', sfx);
 			if (p.wifi5_compat != null)
 				uci.set('zmesh', 'global', 'wifi5_compat', p.wifi5_compat ? '1' : '0');

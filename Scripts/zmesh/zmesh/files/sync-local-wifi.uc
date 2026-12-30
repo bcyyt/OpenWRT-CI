@@ -843,11 +843,28 @@ let quiet = {};
 try { quiet = json(readfile(getenv('ZMESH_SCHED_JSON') || '/var/run/zmesh/sched.json')) || {}; } catch (e) {}
 const wireless_backhaul = (g.backhaul_policy in [ 'auto', 'wireless' ]);
 
-/* Radio settings of this unit from its node section; what is not set goes back */
+/* Radio settings of this unit from its node section; what is not set goes back.
+ * Global defaults (channel_width_*, channel_*) from quick setup fill in when
+ * the node override has no value. */
+function width_to_htmode(width_mhz, band, cur_htmode) {
+	if (!width_mhz) return '';
+	const prefix = match('' + (cur_htmode || ''), /^(EHT|HE|VHT|HT)/) || (band == '2g' ? 'HT' : 'VHT');
+	return prefix + width_mhz;
+}
+
 function apply_radio(r, ov) {
 	const dev = r.name;
 	const val = (o) => trim('' + (ov?.[`band_${r.band}_${o}`] ?? ''));
 	let ch = val('channel'), ht = val('htmode');
+	/* Fall back to global defaults from quick setup */
+	if (!ch) {
+		const gch = (r.band == '2g') ? g.channel_2g : g.channel_5g;
+		if (gch) ch = gch;
+	}
+	if (!ht) {
+		const gw = (r.band == '2g') ? g.channel_width_2g : g.channel_width_5g;
+		if (gw) ht = width_to_htmode(gw, r.band, uci.get('wireless', dev, 'htmode'));
+	}
 	const txp = val('txpower'), lvl = val('power_level');
 	const hw = (length(ch) || length(ht) || length(lvl)) ? radio_hw(r) : null;
 
