@@ -246,6 +246,10 @@ jobs:
 
           $GITHUB_WORKSPACE/Scripts/Settings.sh
 
+          # Debug: show ZMESH config
+          echo "=== ZMESH config in .config ==="
+          grep -i zmesh ./.config || echo "NO ZMESH CONFIG FOUND"
+
           # Force zmesh recompile: remove stale build stamps so RoomPON
           # changes in Settings.sh actually reach the binary (cache restores
           # old zmeshd without RoomPON otherwise)
