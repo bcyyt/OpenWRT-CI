@@ -848,7 +848,8 @@ const wireless_backhaul = (g.backhaul_policy in [ 'auto', 'wireless' ]);
  * the node override has no value. */
 function width_to_htmode(width_mhz, band, cur_htmode) {
 	if (!width_mhz) return '';
-	const prefix = match('' + (cur_htmode || ''), /^(EHT|HE|VHT|HT)/) || (band == '2g' ? 'HT' : 'VHT');
+	const m = match('' + (cur_htmode || ''), /^(EHT|HE|VHT|HT)/);
+	const prefix = (m && length(m) > 0) ? m[0] : (band == '2g' ? 'HT' : 'VHT');
 	return prefix + width_mhz;
 }
 
