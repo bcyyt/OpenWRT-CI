@@ -374,20 +374,20 @@
                 var aC=(sC/N).toFixed(1),aM=(sM/N).toFixed(1),aP=(sP/N).toFixed(1);
                 var st = document.getElementById('cb-cpu-stats');
                 if (st) st.innerHTML =
-                        '<div class="cb-stat-card"><div class="cb-stat-title"><span class="cb-stat-dot" style="background:#0a84ff"></span>CPU</div>' +
-                        '<div class="cb-cpu-st"><small>最高</small><b>'+mC+'%</b></div>' +
-                        '<div class="cb-cpu-st"><small>平均</small><b>'+aC+'%</b></div>' +
-                        '<div class="cb-cpu-st"><small>当前</small><b>'+(+lastP.c||0)+'%</b></div>' +
+                        '<div class="cb-stat-card"><div class="cb-stat-title" style="color:#0a84ff">CPU</div>' +
+                        '<div class="cb-cpu-st"><small>最高</small><b style="color:#0a84ff">'+mC+'%</b></div>' +
+                        '<div class="cb-cpu-st"><small>平均</small><b style="color:#0a84ff">'+aC+'%</b></div>' +
+                        '<div class="cb-cpu-st"><small>当前</small><b style="color:#0a84ff">'+(+lastP.c||0)+'%</b></div>' +
                         '</div>' +
-                        '<div class="cb-stat-card"><div class="cb-stat-title"><span class="cb-stat-dot" style="background:#30d158"></span>内存</div>' +
-                        '<div class="cb-cpu-st"><small>最高</small><b>'+mM+'%</b></div>' +
-                        '<div class="cb-cpu-st"><small>平均</small><b>'+aM+'%</b></div>' +
-                        '<div class="cb-cpu-st"><small>当前</small><b>'+(+lastP.m||0)+'%</b></div>' +
+                        '<div class="cb-stat-card"><div class="cb-stat-title" style="color:#30d158">内存</div>' +
+                        '<div class="cb-cpu-st"><small>最高</small><b style="color:#30d158">'+mM+'%</b></div>' +
+                        '<div class="cb-cpu-st"><small>平均</small><b style="color:#30d158">'+aM+'%</b></div>' +
+                        '<div class="cb-cpu-st"><small>当前</small><b style="color:#30d158">'+(+lastP.m||0)+'%</b></div>' +
                         '</div>' +
-                        '<div class="cb-stat-card"><div class="cb-stat-title"><span class="cb-stat-dot" style="background:#ff9f0a"></span>温度</div>' +
-                        '<div class="cb-cpu-st"><small>最高</small><b>'+mP+'°C</b></div>' +
-                        '<div class="cb-cpu-st"><small>平均</small><b>'+aP+'°C</b></div>' +
-                        '<div class="cb-cpu-st"><small>当前</small><b>'+(+lastP.p||0)+'°C</b></div>' +
+                        '<div class="cb-stat-card"><div class="cb-stat-title" style="color:#ff9f0a">温度</div>' +
+                        '<div class="cb-cpu-st"><small>最高</small><b style="color:#ff9f0a">'+mP+'°C</b></div>' +
+                        '<div class="cb-cpu-st"><small>平均</small><b style="color:#ff9f0a">'+aP+'°C</b></div>' +
+                        '<div class="cb-cpu-st"><small>当前</small><b style="color:#ff9f0a">'+(+lastP.p||0)+'°C</b></div>' +
                         '</div>';
         }
 
