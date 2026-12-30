@@ -96,12 +96,13 @@
                         'font-size:12px;padding:4px 14px;border-radius:99px;cursor:pointer}' +
                         '.cb-cpu-tab.on{background:var(--cb-accent,#0a84ff);border-color:var(--cb-accent,#0a84ff);color:#fff}' +
                         '.cb-cpu-svg{display:block;width:100%;height:190px}' +
-                        '.cb-cpu-stats{display:flex;gap:10px;margin-top:10px}' +
-                        '.cb-stat-card{flex:1;border:1px solid var(--cb-border,#e5e5ea);border-radius:12px;padding:10px 6px;text-align:center}' +
-                        '.cb-stat-card .cb-stat-title{font-size:11px;font-weight:600;opacity:.7;margin-bottom:6px}' +
-                        '.cb-cpu-st{flex:1;min-width:50px}' +
-                        '.cb-cpu-st small{display:block;opacity:.6;font-size:10px;margin-bottom:2px}' +
-                        '.cb-cpu-st b{font-size:14px;font-variant-numeric:tabular-nums}';
+                        '.cb-cpu-stats{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}' +
+                        '.cb-stat-card{flex:1;min-width:0;border:1px solid var(--cb-border,#e5e5ea);border-radius:10px;padding:6px 4px;text-align:center}' +
+                        '.cb-stat-card .cb-stat-title{font-size:10px;font-weight:600;opacity:.7;margin-bottom:4px;display:flex;align-items:center;justify-content:center;gap:4px}' +
+                        '.cb-stat-dot{width:6px;height:6px;border-radius:50%;flex:none}' +
+                        '.cb-cpu-st{flex:1;min-width:40px}' +
+                        '.cb-cpu-st small{display:block;opacity:.55;font-size:9px;margin-bottom:1px}' +
+                        '.cb-cpu-st b{font-size:12px;font-variant-numeric:tabular-nums}';
 
                 document.head.appendChild(st);
         }
@@ -305,13 +306,7 @@
                 /* y-axis labels */
                 s += '<text x="' + padX + '" y="12" font-size="10" fill="rgba(128,128,128,.8)">100%</text>';
                 s += '<text x="' + padX + '" y="' + y(50).toFixed(1) + '" dy="-4" font-size="10" fill="rgba(128,128,128,.8)">50%</text>';
-                /* legend */
-                var lx = W - padX - 150;
-                SERIES.forEach(function (sr, i) {
-                        var ly = padT + i * 16;
-                        s += '<line x1="' + lx + '" y1="' + (ly + 4) + '" x2="' + (lx + 14) + '" y2="' + (ly + 4) + '" stroke="' + sr.color + '" stroke-width="2"/>';
-                        s += '<text x="' + (lx + 18) + '" y="' + (ly + 8) + '" font-size="10" fill="rgba(128,128,128,.8)">' + sr.label + '</text>';
-                });
+                /* legend removed — colors shown in stat card titles */
                 /* hover */
                 s += '<rect id="cb-hv-catch" x="' + padX + '" y="' + padT + '" width="' + (W - 2 * padX) + '" height="' + (H - padT - padB) + '" fill="transparent" style="cursor:crosshair;touch-action:none"/>' +
                         '<g id="cb-cpu-hover" style="display:none" pointer-events="none">' +
@@ -374,17 +369,17 @@
                 var aC=(sC/N).toFixed(1),aM=(sM/N).toFixed(1),aP=(sP/N).toFixed(1);
                 var st = document.getElementById('cb-cpu-stats');
                 if (st) st.innerHTML =
-                        '<div class="cb-stat-card"><div class="cb-stat-title">CPU</div>' +
+                        '<div class="cb-stat-card"><div class="cb-stat-title"><span class="cb-stat-dot" style="background:#0a84ff"></span>CPU</div>' +
                         '<div class="cb-cpu-st"><small>最高</small><b>'+mC+'%</b></div>' +
                         '<div class="cb-cpu-st"><small>平均</small><b>'+aC+'%</b></div>' +
                         '<div class="cb-cpu-st"><small>当前</small><b>'+(+lastP.c||0)+'%</b></div>' +
                         '</div>' +
-                        '<div class="cb-stat-card"><div class="cb-stat-title">内存</div>' +
+                        '<div class="cb-stat-card"><div class="cb-stat-title"><span class="cb-stat-dot" style="background:#30d158"></span>内存</div>' +
                         '<div class="cb-cpu-st"><small>最高</small><b>'+mM+'%</b></div>' +
                         '<div class="cb-cpu-st"><small>平均</small><b>'+aM+'%</b></div>' +
                         '<div class="cb-cpu-st"><small>当前</small><b>'+(+lastP.m||0)+'%</b></div>' +
                         '</div>' +
-                        '<div class="cb-stat-card"><div class="cb-stat-title">温度</div>' +
+                        '<div class="cb-stat-card"><div class="cb-stat-title"><span class="cb-stat-dot" style="background:#ff9f0a"></span>温度</div>' +
                         '<div class="cb-cpu-st"><small>最高</small><b>'+mP+'°C</b></div>' +
                         '<div class="cb-cpu-st"><small>平均</small><b>'+aP+'°C</b></div>' +
                         '<div class="cb-cpu-st"><small>当前</small><b>'+(+lastP.p||0)+'°C</b></div>' +
