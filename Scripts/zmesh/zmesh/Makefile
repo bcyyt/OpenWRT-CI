@@ -295,6 +295,8 @@ define Package/zmeshd/install
 	$(INSTALL_BIN) ./files/zmesh-sched.uc $(1)/usr/libexec/zmesh/sched
 	$(INSTALL_BIN) ./files/10-bridge-fdb.sh $(1)/usr/libexec/zmesh/hooks.d/roam.d/10-bridge-fdb.sh
 	$(INSTALL_DATA) ./files/zmeshd.keep $(1)/lib/upgrade/keep.d/zmeshd
+	$(INSTALL_BIN) ./files/usr/libexec/zmesh-nodes-cache.sh $(1)/usr/libexec/zmesh-nodes-cache.sh
+	$(INSTALL_BIN) ./files/etc/uci-defaults/99-zmesh-nodes-cache $(1)/etc/uci-defaults/99-zmesh-nodes-cache
 ifeq ($(CONFIG_ZMESH_ZTE_ROOMPON),y)
 	$(INSTALL_DIR) $(1)/usr/share/zmesh
 	touch $(1)/usr/share/zmesh/roompon
