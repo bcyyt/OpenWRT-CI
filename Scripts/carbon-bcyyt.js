@@ -95,7 +95,7 @@
                         '.cb-cpu-tab{border:1px solid var(--cb-border,#e5e5ea);background:transparent;color:inherit;' +
                         'font-size:12px;padding:4px 14px;border-radius:99px;cursor:pointer}' +
                         '.cb-cpu-tab.on{background:var(--cb-accent,#0a84ff);border-color:var(--cb-accent,#0a84ff);color:#fff}' +
-                        '.cb-cpu-svg{display:block;width:100%;height:190px}' +
+                        '.cb-cpu-svg{display:block;width:100%;height:190px;overflow:visible}' +
                         '.cb-cpu-stats{display:flex;gap:4px;margin-top:6px;flex-wrap:nowrap}' +
                         '.cb-stat-card{flex:1;min-width:0;border:1px solid var(--cb-border,#e5e5ea);border-radius:8px;padding:4px 2px;text-align:center;overflow:hidden}' +
                         '.cb-stat-card .cb-stat-title{font-size:9px;font-weight:600;opacity:.7;margin-bottom:3px;display:flex;align-items:center;justify-content:center;gap:3px;white-space:nowrap}' +
