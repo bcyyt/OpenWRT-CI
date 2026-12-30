@@ -413,8 +413,8 @@ return view.extend({
 					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('5G Default Channel Width')), cw5gSel ]),
 					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('2.4G Default Channel')), ch2gSel ]),
 					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('5G Default Channel')), ch5gSel ]),
-		E('div', { 'class': 'zmesh-sub', 'style': 'margin-top:4px;' }, _('Default channel width and channel are dispatched to agent nodes. "Auto / Follow Node" keeps the setting of each node unchanged.')),
-		E('div', { 'class': 'zmesh-row' }, [
+					E('div', { 'class': 'zmesh-sub', 'style': 'margin-top:4px;' }, _('Default channel width and channel are dispatched to agent nodes. "Auto / Follow Node" keeps the setting of each node unchanged.')),
+					E('div', { 'class': 'zmesh-row' }, [
 						E('label', {}, _('Smart Connect (Dual-Band Merge)')),
 						E('label', { 'style': 'font-size:12.5px;color:var(--zmesh-muted);display:flex;align-items:center;gap:6px;' }, [
 							scInput,

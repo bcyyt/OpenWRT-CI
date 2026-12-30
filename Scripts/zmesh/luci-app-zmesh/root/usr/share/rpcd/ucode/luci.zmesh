@@ -2067,7 +2067,7 @@ function build_topology_nodes(uci, g, live_status, raw_nodes, acl_mode, acl_list
 		const norm_caps = {
 			led: (raw_caps.led != null) ? !!raw_caps.led : def_led,
 			locate: !!raw_caps.locate,
-			reboot: (raw_caps.reboot != null) ? !!raw_caps.reboot : def_reboot,
+			reboot: (norm_proto == 'zte-1905') ? true : ((raw_caps.reboot != null) ? !!raw_caps.reboot : def_reboot),
 			radio_cfg: !!raw_caps.radio_cfg,
 			radio_override: !!raw_caps.radio_override,
 			upgrade: can_fw_upg,

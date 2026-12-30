@@ -424,10 +424,25 @@ return view.extend({
 					_('Note: This node is connected as a third-party wired AP. Configure the same Wi-Fi SSID and passphrase in its stock Web UI to enable roaming.')) : '',
 				blocked ? E('div', { 'class': 'zmesh-banner zmesh-banner-warn', 'style': 'margin-top:8px;' }, [ E('span', {}, blocked) ]) : '',
 				E('div', {}, radioBlocks),
-				E('div', { 'class': 'button-row' }, [
-					E('button', { 'type': 'button', 'class': 'btn cbi-button-neutral zmesh-btn', 'click': ui.hideModal }, _('Cancel')),
-					saveModalBtn
-				])
+			E('div', { 'class': 'button-row' }, [
+				E('button', { 'type': 'button', 'class': 'btn cbi-button-neutral zmesh-btn', 'click': ui.hideModal }, _('Cancel')),
+				node.capabilities && node.capabilities.reboot && !isLocal ? E('button', {
+					'type': 'button',
+					'class': 'btn cbi-button-negative zmesh-btn',
+					'click': function() {
+						if (!confirm(_('确定要重启此节点吗？'))) return;
+						api.callMeshAction({ cmd: 'reboot', node_id: node.node_id }).then(function(res) {
+							if (res && res.ok) {
+								ui.addNotification(null, E('p', {}, res.message || _('重启指令已下发')));
+								self.reloadView(container);
+							} else {
+								ui.addNotification(null, E('p', {}, (res && res.error) || _('重启指令下发失败')), 'error');
+							}
+						});
+					}
+				}, _('Reboot Node')) : '',
+				saveModalBtn
+			])
 			])
 		], 'cbi-modal', 'zmesh-modal-md');
 	},

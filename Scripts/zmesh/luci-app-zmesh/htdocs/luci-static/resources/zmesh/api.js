@@ -255,6 +255,13 @@ var callSaveNodeOverride = rpc.declare({
 	expect: { '': {} }
 });
 
+var callMeshAction = rpc.declare({
+	object: 'luci.zmesh',
+	method: 'mesh_action',
+	params: [ 'payload' ],
+	expect: { '': {} }
+});
+
 var callSaveAdvanced = rpc.declare({
 	object: 'luci.zmesh',
 	method: 'save_advanced',

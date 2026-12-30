@@ -160,7 +160,7 @@ generate_json_config() {
 	config_get_bool hidden global hidden 0
 	config_get_bool wifi5_compat global wifi5_compat 0
 	# Stock ZTE agents: M2 Manufacturer = theirs, so they run ACD queries
-	config_get_bool zte_acd global zte_acd 0
+	config_get_bool zte_acd global zte_acd 1
 	config_get arch_mode global arch_mode 'zmesh_hybrid'
 	local_model="$(tr -d '\r\n' < /tmp/sysinfo/model 2>/dev/null || true)"
 	config_get beacon_interval global beacon_interval '100'
