@@ -100,8 +100,8 @@
                         '.cb-stat-card{flex:1;min-width:0;border:1px solid var(--cb-border,#e5e5ea);border-radius:10px;padding:6px 4px;text-align:center}' +
                         '.cb-stat-card .cb-stat-title{font-size:10px;font-weight:600;opacity:.7;margin-bottom:4px;display:flex;align-items:center;justify-content:center;gap:4px}' +
                         '.cb-stat-dot{width:6px;height:6px;border-radius:50%;flex:none}' +
-                        '.cb-cpu-st{flex:1;min-width:40px}' +
-                        '.cb-cpu-st small{display:block;opacity:.55;font-size:9px;margin-bottom:1px}' +
+                        '.cb-cpu-st{flex:1;min-width:40px;display:flex;align-items:baseline;gap:3px}' +
+                        '.cb-cpu-st small{opacity:.55;font-size:9px;flex:none}' +
                         '.cb-cpu-st b{font-size:12px;font-variant-numeric:tabular-nums}';
 
                 document.head.appendChild(st);
