@@ -246,14 +246,6 @@ jobs:
 
           $GITHUB_WORKSPACE/Scripts/Settings.sh
 
-          # Force zmesh recompile: make clean + clear ccache for zmesh
-          echo "=== ZMESH config in .config ==="
-          grep -i zmesh ./.config || echo "NO ZMESH CONFIG FOUND"
-          make package/fxfall/zmesh/clean 2>&1 | tail -3
-          find ./.ccache -name "*zmesh*" -delete 2>/dev/null || true
-          find ./.ccache -name "*zmeshd*" -delete 2>/dev/null || true
-          echo "zmesh clean done"
-
           # dae config overlay (files/ -> firmware /etc/dae/)
           mkdir -p ./package/base-files/files/etc/uci-defaults
           printf "%s\n" "/etc/init.d/daed enable && /etc/init.d/daed start || true" > ./package/base-files/files/etc/uci-defaults/99-daed-enable

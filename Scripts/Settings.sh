@@ -414,24 +414,8 @@ case "$WRT_CONFIG" in
         # 约 +80~90M，rootfs 分区 256M（现镜像压缩 ~40M）装得下；cgroup v2/veth
         # 等 kmod 由 dockerd 依赖链自动编入。镜像卷存放建议挂大分区。
         echo "CONFIG_PACKAGE_luci-app-dockerman=y" >> ./.config
-        # ZMesh (2026-12-28): 异构 Mesh 主控，zmeshd + owrt_ubus/aimesh/easymesh 模块
-        # 零注入纳管下游 OpenWrt/QWRT/华硕节点，SBE1V1K 做控制平面无需 WiFi
-        echo "CONFIG_PACKAGE_zmeshd=y" >> ./.config
-        echo "CONFIG_PACKAGE_zmesh-ctl=y" >> ./.config
-        echo "CONFIG_PACKAGE_luci-app-zmesh=y" >> ./.config
-        echo "CONFIG_ZMESH_BUILTIN_OWRT_UBUS=y" >> ./.config
-        echo "CONFIG_ZMESH_BUILTIN_AIMESH=y" >> ./.config
-        echo "CONFIG_ZMESH_BUILTIN_EASYMESH=y" >> ./.config
-        echo "CONFIG_ZMESH_BUILTIN_ZTE_OEM=y" >> ./.config
-        echo "CONFIG_ZMESH_ZTE_ROOMPON=y" >> ./.config
-        echo "CONFIG_ZMESH_BUILD_FULL=y" >> ./.config
-        # zte-wifi 已卸载：从设备定义 DEVICE_PACKAGES 移除（config 负选项拦不住镜像级依赖）
-        [ -f target/linux/qualcommbe/image/ipq95xx.mk ] && sed -i \
-                '/^define Device\/askey_sbe1v1k$/,/^endef$/{
-                        s/zte-wifi //g
-                }' target/linux/qualcommbe/image/ipq95xx.mk
-        # 全局删除兜底
-        [ -f target/linux/qualcommbe/image/ipq95xx.mk ] && sed -i '/zte-wifi/d' target/linux/qualcommbe/image/ipq95xx.mk
+        # zte-wifi（ZTE mesh 无线客户端详情 + 信道采集）：自编组件独立成包
+        echo "CONFIG_PACKAGE_zte-wifi=y" >> ./.config
         # 2026-11-18: daed 全面接管代理，openclash 移出固件（运行时也可 apk del）
         ;;
   MEDIATEK-S20P-*)
@@ -464,16 +448,8 @@ case "$WRT_CONFIG" in
         if [ "$WRT_CONFIG" != "LEDE-IPQ95XX-WIFI-NO" ]; then
                 echo "CONFIG_PACKAGE_luci-app-dockerman=y" >> ./.config
         fi
-        # ZMesh（2026-12-28）：同 IPQ95XX 块说明，WIFI-NO 线也编入（主控无需 WiFi）
-        echo "CONFIG_PACKAGE_zmeshd=y" >> ./.config
-        echo "CONFIG_PACKAGE_zmesh-ctl=y" >> ./.config
-        echo "CONFIG_PACKAGE_luci-app-zmesh=y" >> ./.config
-        echo "CONFIG_ZMESH_BUILTIN_OWRT_UBUS=y" >> ./.config
-        echo "CONFIG_ZMESH_BUILTIN_AIMESH=y" >> ./.config
-        echo "CONFIG_ZMESH_BUILTIN_EASYMESH=y" >> ./.config
-        echo "CONFIG_ZMESH_BUILTIN_ZTE_OEM=y" >> ./.config
-        echo "CONFIG_ZMESH_ZTE_ROOMPON=y" >> ./.config
-        echo "CONFIG_ZMESH_BUILD_FULL=y" >> ./.config
+        # zte-wifi（ZTE mesh 无线客户端详情 + 信道采集）：自编组件独立成包
+        echo "CONFIG_PACKAGE_zte-wifi=y" >> ./.config
         #设备定义剥无线包：ath12k 固件 blob + 校准数据。
         #DEVICE_PACKAGES 是镜像级依赖，config 负选项拦不住，必须改 .mk；
         #保留风扇/LED/RTL8261 万兆 PHY 四件套
@@ -481,10 +457,7 @@ case "$WRT_CONFIG" in
                 '/^define Device\/askey_sbe1v1k$/,/^endef$/{
                         s/ipq-wifi-askey_sbe1v1k //g
                         s/ath12k-firmware-qcn9274-ddwrt //g
-                        s/zte-wifi //g
                 }' target/linux/qualcommbe/image/ipq95xx.mk
-        # 双保险：删除包含 zte-wifi 的整行（最可靠）
-        [ -f target/linux/qualcommbe/image/ipq95xx.mk ] && sed -i '/zte-wifi/d' target/linux/qualcommbe/image/ipq95xx.mk
         #双保险：防止固件/校准包从其它依赖链回流
         echo "CONFIG_PACKAGE_ath12k-firmware-qcn9274-ddwrt=n" >> ./.config
         echo "CONFIG_PACKAGE_ipq-wifi-askey_sbe1v1k=n" >> ./.config

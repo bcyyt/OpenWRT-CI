@@ -428,36 +428,20 @@ function extnodes() {
                 }
         }
 
-        /* Mesh 节点名: zmesh 缓存文件 + zte-wifi UCI 合并
-         * 网关IP→ARP→MAC 预建映射, 芯片按MAC直接命中 */
+        /* ZTE mesh 节点名: uci zte-wifi node.ip+name
+         * 网关IP→ARP→MAC 预建映射(网关ARP常新), 芯片按MAC直接命中,
+         * 避免个别客户端 ARP 过期导致节点名丢失 */
         let zteByMac = {};
-        /* zmesh: 读缓存文件(后台脚本每30s更新, 避免 rpcd 内 popen ubus 阻塞) */
-        try {
-                let _raw = readfile('/tmp/zmesh-nodes.json', 65536) ?? '';
-                if (length(_raw)) {
-                        let _d = json(_raw);
-                        if (type(_d?.nodes) == 'array') {
-                                for (let n in _d.nodes) {
-                                        if (type(n?.ip) != 'string' || type(n?.name) != 'string')
-                                                continue;
-                                        zteByIp[n.ip] = n.name;
-                                        let am = arpByIp[n.ip];
-                                        let v = am ? norm_mac(am) : null;
-                                        if (v) zteByMac[v] = n.name;
-                                }
-                        }
-                }
-        } catch (e) { /* 缓存文件不存在 */ }
-        /* zte-wifi UCI: 合并补充（过渡期节点尚未迁入 zmesh） */
         cursor().foreach('zte-wifi', 'node', (n) => {
                 if (type(n?.ip) != 'string' || type(n?.name) != 'string')
                         return;
-                if (!zteByIp[n.ip]) {
-                        zteByIp[n.ip] = n.name;
-                        let am = arpByIp[n.ip];
-                        let v = am ? norm_mac(am) : null;
-                        if (v) zteByMac[v] = n.name;
-                }
+
+                zteByIp[n.ip] = n.name;
+
+                let am = arpByIp[n.ip];
+                let v = am ? norm_mac(am) : null;
+
+                if (v) zteByMac[v] = n.name;
         });
 
         for (let f in (lsdir(TOPOEXT_DIR) ?? [])) {

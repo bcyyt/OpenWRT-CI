@@ -107,22 +107,18 @@ WRT_ROOT=$PWD
         || { echo "carbon Makefile syntax FAILED:"; head -5 /tmp/cb_syntax.err; echo "FATAL: carbon 主题包 Makefile 语法错误，提前终止避免浪费整轮编译"; exit 1; }
 fi
 
-#=== ZMesh: 注入 zmeshd + luci-app-zmesh 到构建树 ===
-ZM_DIR="./package/fxfall/zmesh"
-mkdir -p "$ZM_DIR"
-cp -a "$GITHUB_WORKSPACE/Scripts/zmesh/zmesh/." "$ZM_DIR/"
-cp -a "$GITHUB_WORKSPACE/Scripts/zmesh/luci-app-zmesh/." "$ZM_DIR/luci-app-zmesh/"
-# zmesh-nodes-cache: 缓存 zmesh 节点名到 /tmp/zmesh-nodes.json（carbon topology 读取，避免 rpcd 内 popen ubus 阻塞）
-mkdir -p "$ZM_DIR/files/usr/libexec"
-cp "$GITHUB_WORKSPACE/Scripts/inject/zmesh-nodes-cache.sh" "$ZM_DIR/files/usr/libexec/zmesh-nodes-cache.sh"
-chmod +x "$ZM_DIR/files/usr/libexec/zmesh-nodes-cache.sh" 2>/dev/null
-# cron uci-defaults: 每 30s 更新缓存
-mkdir -p "$ZM_DIR/files/etc/uci-defaults"
-printf '#!/bin/sh\n[ -x /usr/libexec/zmesh-nodes-cache.sh ] || exit 0\ngrep -q zmesh-nodes /etc/crontabs/root 2>/dev/null || echo "*/30 * * * * /usr/libexec/zmesh-nodes-cache.sh >/dev/null 2>&1 # zmesh-nodes" >> /etc/crontabs/root\n' > "$ZM_DIR/files/etc/uci-defaults/99-zmesh-nodes-cache"
-echo "zmesh: 源码已注入 package/fxfall/zmesh (zmeshd + luci-app-zmesh + nodes-cache)"
-# Force zmesh rebuild: touch RoomPON sources so build system detects changes
-touch "$ZM_DIR/src/modules/zte_roompon/"*.c "$ZM_DIR/src/modules/zte_roompon/"*.h 2>/dev/null
-touch "$ZM_DIR/Makefile" 2>/dev/null
+#===zte-wifi（ZTE mesh 无线客户端详情）：自编组件独立成包（原先随 statusfw-patch 注入，statusfw 已按需求删除）===
+ZTE_DIR="./package/bcyyt/zte-wifi"
+mkdir -p "$ZTE_DIR/files"
+cp "$GITHUB_WORKSPACE/Scripts/inject/zte-wifi.Makefile" "$ZTE_DIR/Makefile"
+for zf in zte-wifi.py zte-initd zteinfo-cgi.sh zte-wifi-view.js zte-menu.json zte-acl.json zte-default-config; do
+        cp "$GITHUB_WORKSPACE/Scripts/$zf" "$ZTE_DIR/files/$zf" || echo "zte-wifi: $zf missing"
+done
+#语法自检（包目录内执行）
+WRT_ROOT=$PWD
+(cd "$ZTE_DIR" && make --no-print-directory -f Makefile TOPDIR="$WRT_ROOT" INCLUDE_DIR="$WRT_ROOT/include" -n >/dev/null 2>/tmp/zte_syntax.err) \
+        && echo "zte-wifi Makefile syntax: OK" \
+        || { echo "zte-wifi Makefile syntax FAILED:"; head -5 /tmp/zte_syntax.err; }
 
 [ -f "$ARGON_CSS" ] && grep -q 'login-page footer{display:none' "$ARGON_CSS" && \
         echo "argon: 登录页手机键盘防遮挡 CSS 已追加（坑6）"
