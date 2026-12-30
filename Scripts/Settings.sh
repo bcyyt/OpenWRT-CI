@@ -424,6 +424,7 @@ case "$WRT_CONFIG" in
         echo "CONFIG_ZMESH_BUILTIN_EASYMESH=y" >> ./.config
         echo "CONFIG_ZMESH_BUILTIN_ZTE_OEM=y" >> ./.config
         echo "CONFIG_ZMESH_ZTE_ROOMPON=y" >> ./.config
+        echo "CONFIG_ZMESH_BUILD_FULL=y" >> ./.config
         # zte-wifi 已卸载：从设备定义 DEVICE_PACKAGES 移除（config 负选项拦不住镜像级依赖）
         [ -f target/linux/qualcommbe/image/ipq95xx.mk ] && sed -i \
                 '/^define Device\/askey_sbe1v1k$/,/^endef$/{
@@ -472,6 +473,7 @@ case "$WRT_CONFIG" in
         echo "CONFIG_ZMESH_BUILTIN_EASYMESH=y" >> ./.config
         echo "CONFIG_ZMESH_BUILTIN_ZTE_OEM=y" >> ./.config
         echo "CONFIG_ZMESH_ZTE_ROOMPON=y" >> ./.config
+        echo "CONFIG_ZMESH_BUILD_FULL=y" >> ./.config
         #设备定义剥无线包：ath12k 固件 blob + 校准数据。
         #DEVICE_PACKAGES 是镜像级依赖，config 负选项拦不住，必须改 .mk；
         #保留风扇/LED/RTL8261 万兆 PHY 四件套
