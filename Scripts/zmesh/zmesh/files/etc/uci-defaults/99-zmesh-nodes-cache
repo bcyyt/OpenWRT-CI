@@ -1,0 +1,9 @@
+#!/bin/sh
+# zmesh-nodes-cache cron: refresh node ip+alias cache every minute
+CRON_LINE="* * * * * /usr/libexec/zmesh-nodes-cache.sh"
+CRONTAB=$(crontab -l 2>/dev/null)
+if [ -n "$CRONTAB" ]; then
+    echo "$CRONTAB" | grep -q "zmesh-nodes-cache.sh" || echo "$CRON_LINE" | crontab -
+else
+    echo "$CRON_LINE" | crontab -
+fi
