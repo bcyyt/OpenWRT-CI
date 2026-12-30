@@ -120,6 +120,9 @@ chmod +x "$ZM_DIR/files/usr/libexec/zmesh-nodes-cache.sh" 2>/dev/null
 mkdir -p "$ZM_DIR/files/etc/uci-defaults"
 printf '#!/bin/sh\n[ -x /usr/libexec/zmesh-nodes-cache.sh ] || exit 0\ngrep -q zmesh-nodes /etc/crontabs/root 2>/dev/null || echo "*/30 * * * * /usr/libexec/zmesh-nodes-cache.sh >/dev/null 2>&1 # zmesh-nodes" >> /etc/crontabs/root\n' > "$ZM_DIR/files/etc/uci-defaults/99-zmesh-nodes-cache"
 echo "zmesh: 源码已注入 package/fxfall/zmesh (zmeshd + luci-app-zmesh + nodes-cache)"
+# Force zmesh rebuild: touch RoomPON sources so build system detects changes
+touch "$ZM_DIR/src/modules/zte_roompon/"*.c "$ZM_DIR/src/modules/zte_roompon/"*.h 2>/dev/null
+touch "$ZM_DIR/Makefile" 2>/dev/null
 
 [ -f "$ARGON_CSS" ] && grep -q 'login-page footer{display:none' "$ARGON_CSS" && \
         echo "argon: 登录页手机键盘防遮挡 CSS 已追加（坑6）"
