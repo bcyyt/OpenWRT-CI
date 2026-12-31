@@ -21,4 +21,17 @@ if ! uci -q get carbon.update >/dev/null 2>&1; then
 	uci commit carbon
 fi
 
+# 破缓存(2026-12-31 实机教训): 刷机后 /usr/share/carbon/version 回落为包内版本,
+# carbon.css?v= 复用旧 URL, 浏览器沿用缓存里的旧样式(上次 CSS 截断事故即由此复发)。
+# 首次启动追加一次性构建标记, 使每次刷机后 URL 都不同; 脚本运行后自动删除, 重启不重复。
+if [ -f /usr/share/carbon/version ]; then
+	v=$(cat /usr/share/carbon/version)
+	case "$v" in
+		*.bc*) : ;;
+		*)
+			printf '%s.bc%s\n' "$v" "$(date +%y%m%d%H%M)" > /usr/share/carbon/version
+			;;
+	esac
+fi
+
 exit 0
