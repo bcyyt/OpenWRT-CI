@@ -69,10 +69,11 @@ fi
 #移植 + 外置交换机拓扑分支/移动端粒子对齐根修/速率配色, SBE1V1K+IK-S3009MT 实机
 #回归)。官方动态拉取退役——锚点补丁不含 bcyyt 拓扑且脆弱, 静态树构建确定性优先。
 #Handles.sh 的 theme-carbon-badges FIX 幂等保留(footer 已含 bcyyt 标记则自动跳过)。
-#2026-12-31: 基线升级 1.2.6-r2(上游 1.2.6 + bcyyt 重注入: carbon.js C1/C2/P1-P3
-#锚点适配 1.2.6 变量重命名 n->s/Kt->It/_->B/y[N]->A[N]; css 追加 29 个 bcyyt 选择器;
-#ACL 为上游 1.2.6+bcyyt 合并版(保留 luci.carbon_names 新授权); watch v3 扩大守护
-#范围至 拓扑后端/ACL/菜单/采集脚本/logo, 对应 1.2.6 在线更新实机清除事故)。===
+#2026-12-31(晚): 1.2.6 在线更新事故(上游 apk 全量替换清空 bcyyt 文件+锚点全部
+#漂移) 后回退 1.2.4-r57 基线; 强刷机制改为 header.ut 内置 time() bust——每次页面
+#渲染所有静态资源 URL 都不同, 浏览器缓存永不命中; topoext-poll.sh 修复 r42 起
+#携带的编辑残留段($(snmpwalk)裸贴+悬空 MACTAB, 刷机后才暴露致拓扑无数据);
+#watch v3 保留(守护范围扩至 拓扑后端/ACL/菜单/采集脚本/logo)。===
 if [ "$WRT_THEME" = "carbon" ]; then
 CB_DIR="./package/luci-theme-carbon"
 mkdir -p "$CB_DIR/files"
@@ -82,10 +83,8 @@ install -D -m 755 "$GITHUB_WORKSPACE/Scripts/inject/carbon-bcyyt-watch.sh" \
     "$CB_DIR/files/usr/lib/carbon-bcyyt-watch.sh"
 install -D -m 755 "$GITHUB_WORKSPACE/Scripts/inject/99-carbon-bcyyt-watch" \
     "$CB_DIR/files/etc/uci-defaults/99-carbon-bcyyt-watch"
-# header.ut 版本参数加 .bcy5 后缀: 升级/重装主题后浏览器缓存破除
-HUT="$CB_DIR/files/usr/share/ucode/luci/template/themes/carbon/header.ut"
-[ -f "$HUT" ] && sed -i 's|carbon.js?v={{ carbon_version }}|carbon.js?v={{ carbon_version }}.bcy5|' "$HUT" \
-    && echo "carbon: header.ut 破缓存版本参数已加"
+# header.ut 强刷说明: 2026-12-31 起所有静态资源 URL 内置 time() bust 参数
+# (每次页面渲染 URL 都不同, 浏览器缓存永不命中), 原 .bcy5 sed 冗余已移除。
 echo "carbon: 静态实机验证版 $(cat $CB_DIR/files/usr/share/carbon/version 2>/dev/null) 已装配(watch+uci-defaults)"
 cp "$GITHUB_WORKSPACE/Scripts/inject/carbon.Makefile" "$CB_DIR/Makefile"
 CB_VER_RAW=$(cat "$CB_DIR/files/usr/share/carbon/version" 2>/dev/null)

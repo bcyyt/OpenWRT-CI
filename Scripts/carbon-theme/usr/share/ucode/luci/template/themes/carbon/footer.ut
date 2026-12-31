@@ -18,6 +18,8 @@
 	 * mc_ver 只随 version 文件变, 改 JS 后 URL 不变 → 浏览器永用旧 JS) */
 	const bb_stat = stat('/www/luci-static/resources/carbon-bcyyt.js');
 	const bb_mv = (bb_stat != null) ? bb_stat.mtime : mc_ver;
+	/* 强刷(2026-12-31): 追加当前秒, 每次打开页面必重新拉取 */
+	const bust = time();
 	const mc_path = '/www/luci-static/resources/' + mc_name + '.js';
 	if (stat(mc_path) == null)
 		writefile(mc_path, readfile('/www/luci-static/resources/menu-carbon.js'));
@@ -43,7 +45,7 @@
 			</main>
 		</div>
 		<script>L.require('{{ mc_name }}')</script>
-		<script src="/luci-static/resources/carbon-bcyyt.js?v={{ mc_ver }}-{{ bb_mv }}"></script> <!-- bcyyt badges: PPE环/明细 + CPU 3h-24h 曲线 + IPv6 完整显示 + 风扇转速 -->
+		<script src="/luci-static/resources/carbon-bcyyt.js?v={{ mc_ver }}-{{ bb_mv }}-{{ bust }}"></script> <!-- bcyyt badges: PPE环/明细 + CPU 3h-24h 曲线 + IPv6 完整显示 + 风扇转速 -->
 	{% endif %}
 	</body>
 </html>

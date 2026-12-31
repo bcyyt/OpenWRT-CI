@@ -58,10 +58,10 @@ if ! grep -q '10G PHY' /www/luci-static/resources/menu-carbon.js 2>/dev/null; th
     RESTORED=1
 fi
 
-# header.ut: 破缓存版本参数(.bcy5 后缀)
-if [ -f "$BK/header.ut" ] && ! grep -q '\.bcy5' $THEME_DIR/header.ut 2>/dev/null; then
+# header.ut: 强刷版本参数(time() bust, 2026-12-31 起取代 .bcy5)
+if [ -f "$BK/header.ut" ] && ! grep -q '{{ bust }}' $THEME_DIR/header.ut 2>/dev/null; then
     cp "$BK/header.ut" $THEME_DIR/header.ut
-    log "header.ut 被覆盖, 已恢复(破缓存版本参数)"
+    log "header.ut 被覆盖, 已恢复(强刷版本参数)"
     RESTORED=1
 fi
 

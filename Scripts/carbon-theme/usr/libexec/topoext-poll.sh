@@ -57,8 +57,6 @@ poll_node() {
                 END { if (port != "") print port, hex }'
         macmap=$(snmpwalk -v2c -c "$comm" -m '' -t $SNMP_TIMEOUT -r $SNMP_RETRIES \
                         "$ip" 1.3.6.1.2.1.31.1.1.1.20 2>/dev/null | awk "$AWKMAC")
-$(snmpwalk -v2c -c "$comm" -m '' -Ov -t $SNMP_TIMEOUT -r $SNMP_RETRIES "$ip" 1.3.6.1.2.1.31.1.1.1.20 2>/dev/null)
-MACTAB
 
         # ifTable: ifDescr(2) / ifOperStatus(8) / ifSpeed(5)
         local descr status speed

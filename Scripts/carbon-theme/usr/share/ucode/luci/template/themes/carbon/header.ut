@@ -49,6 +49,11 @@
 	if (!match(carbon_version, /^[0-9A-Za-z._-]{1,40}$/))
 		carbon_version = 'dev';
 
+	/* 强刷(2026-12-31 实机需求): 每次页面渲染都带当前秒, 任意静态资源 URL
+	   每次打开都不同, 浏览器缓存永不命中, 彻底绕开“同 URL 坏内容被缓存”
+	   (同 URL 坏 CSS 缓存/主题在线升级后 URL 不变两次实机事故)。*/
+	const bust = time();
+
 	/* Custom logo (System → Carbon Theme Settings); the mtime busts caches. */
 	let carbon_logo = `${media}/logo.svg`, carbon_custom = false;
 	for (let ext in [ 'svg', 'png', 'webp', 'jpg', 'gif' ]) {
@@ -79,7 +84,7 @@
 		<meta name="darkreader-lock">
 		<meta name="theme-color" content="#f2f2f7">
 		<title>{{ hostname }}{{ page?.title ? ` · ${striptags(_(page.title))}` : '' }}</title>
-		<link rel="stylesheet" href="{{ media }}/carbon.css?v={{ carbon_version }}">
+		<link rel="stylesheet" href="{{ media }}/carbon.css?v={{ carbon_version }}-{{ bust }}">
 		{% if (carbon_custom): %}
 		<link rel="icon" href="{{ carbon_logo }}">
 		{% else %}
@@ -93,14 +98,14 @@
 		<style title="text/css">{{ css }}</style>
 		{% endif %}
 		{% if (carbon_i18n): %}
-		<script src="{{ media }}/i18n/{{ carbon_i18n }}.js?v={{ carbon_version }}"></script>
+		<script src="{{ media }}/i18n/{{ carbon_i18n }}.js?v={{ carbon_version }}-{{ bust }}"></script>
 		{% endif %}
-		<script src="{{ media }}/carbon.js?v={{ carbon_version }}"></script>
+		<script src="{{ media }}/carbon.js?v={{ carbon_version }}-{{ bust }}"></script>
 		{% if (!is_login && !blank_page): %}
-		<script src="{{ media }}/topology.js?v={{ carbon_version }}"></script>
+		<script src="{{ media }}/topology.js?v={{ carbon_version }}-{{ bust }}"></script>
 		{% endif %}
 		<script src="{{ dispatcher.build_url('admin/translations', dispatcher.lang) }}"></script>
-		<script src="{{ resource }}/cbi.js?v=1.2.6"></script>
+		<script src="{{ resource }}/cbi.js?v={{ bust }}"></script>
 	</head>
 
 	<body class="lang_{{ dispatcher.lang }}{{ is_login ? ' cb-login' : '' }}" data-page="{{ entityencode(join('-', length(ctx.request_path) ? ctx.request_path : ctx.path), true) }}">
