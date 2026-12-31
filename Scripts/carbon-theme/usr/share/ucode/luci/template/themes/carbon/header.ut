@@ -100,7 +100,7 @@
 		<script src="{{ media }}/topology.js?v={{ carbon_version }}"></script>
 		{% endif %}
 		<script src="{{ dispatcher.build_url('admin/translations', dispatcher.lang) }}"></script>
-		<script src="{{ resource }}/cbi.js"></script>
+		<script src="{{ resource }}/cbi.js?v=1.2.6"></script>
 	</head>
 
 	<body class="lang_{{ dispatcher.lang }}{{ is_login ? ' cb-login' : '' }}" data-page="{{ entityencode(join('-', length(ctx.request_path) ? ctx.request_path : ctx.path), true) }}">

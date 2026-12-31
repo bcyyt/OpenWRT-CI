@@ -68,7 +68,11 @@ fi
 #2026-12-09: 载体升级 1.2.4-r36 合体树(上游 v1.2.4 基座 + bcyyt 全量注入源码级
 #移植 + 外置交换机拓扑分支/移动端粒子对齐根修/速率配色, SBE1V1K+IK-S3009MT 实机
 #回归)。官方动态拉取退役——锚点补丁不含 bcyyt 拓扑且脆弱, 静态树构建确定性优先。
-#Handles.sh 的 theme-carbon-badges FIX 幂等保留(footer 已含 bcyyt 标记则自动跳过)。===
+#Handles.sh 的 theme-carbon-badges FIX 幂等保留(footer 已含 bcyyt 标记则自动跳过)。
+#2026-12-31: 基线升级 1.2.6-r2(上游 1.2.6 + bcyyt 重注入: carbon.js C1/C2/P1-P3
+#锚点适配 1.2.6 变量重命名 n->s/Kt->It/_->B/y[N]->A[N]; css 追加 29 个 bcyyt 选择器;
+#ACL 为上游 1.2.6+bcyyt 合并版(保留 luci.carbon_names 新授权); watch v3 扩大守护
+#范围至 拓扑后端/ACL/菜单/采集脚本/logo, 对应 1.2.6 在线更新实机清除事故)。===
 if [ "$WRT_THEME" = "carbon" ]; then
 CB_DIR="./package/luci-theme-carbon"
 mkdir -p "$CB_DIR/files"
@@ -89,7 +93,7 @@ CB_VER_RAW=$(cat "$CB_DIR/files/usr/share/carbon/version" 2>/dev/null)
 #   1.2.4-r42-r1  双 dash → invalid      (run 48308507887 四 carbon 腿全灭)
 #   1.2.4.r42-r1  r42 跟在点后 → invalid (run 48332734219 四 carbon 腿全灭)
 # 唯一合法形态: PKG_VERSION=1.2.4 + PKG_RELEASE=42 → apk 版本 1.2.4-r42
-# 树内 version 文件保持 1.2.4-r42 原样, 供 UI 显示与 header.ut 破缓存。
+# 树内 version 文件 1.2.6-r2, 供 UI 显示与 header.ut 破缓存。
 CB_BASE=$(echo "$CB_VER_RAW" | sed -n 's/^\([0-9][0-9.]*\)-r\([0-9][0-9]*\)$/\1/p')
 CB_REL=$(echo "$CB_VER_RAW" | sed -n 's/^\([0-9][0-9.]*\)-r\([0-9][0-9]*\)$/\2/p')
 if [ -n "$CB_BASE" ] && [ -n "$CB_REL" ]; then
