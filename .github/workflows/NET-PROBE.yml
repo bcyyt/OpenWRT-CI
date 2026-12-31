@@ -7,23 +7,11 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: Probe tunnel reachability
+      - name: Domain expiry check
         run: |
-          echo "== DNS =="
-          getent hosts cq.bcyyt.top || nslookup cq.bcyyt.top
-          echo "== TCP 23239 中转机探测 =="
-          for ip in 47.91.170.222 8.218.208.240; do
-            if timeout 8 bash -c "</dev/tcp/$ip/23239" 2>/dev/null; then
-              echo "$ip:23239 → OPEN"
-            else
-              echo "$ip:23239 → CLOSED/FILTERED"
-            fi
-          done
-          echo "== 对照组 =="
-          if timeout 8 bash -c "</dev/tcp/1.1.1.1/443" 2>/dev/null; then
-            echo "1.1.1.1:443 → OPEN"
-          else
-            echo "1.1.1.1:443 → CLOSED"
-          fi
-          curl -sI -m 8 https://github.com | head -1
-          echo "== 阶段结束 =="
+          echo "== A 记录 =="
+          dig +short cq.bcyyt.top
+          echo "== NS 记录 =="
+          dig +short bcyyt.top NS
+          echo "== whois =="
+          whois bcyyt.top 2>/dev/null | grep -iE "expir|registrar:|status|update" | head -12
