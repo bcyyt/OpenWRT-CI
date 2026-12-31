@@ -432,8 +432,6 @@ ifeq (\$(ARCH),arm)
   PKG_HASH:=$NATFRP_HASH_armv7
 endif"
 
-#===zte-wifi 已卸载（2026-12-29）：概览页 mesh 节点名改走 zmesh get_dashboard===
-
 #===luci-app-fanctl（SBE1V1K 风扇双通道调速 CPU/PHY + 六源监测）：自编组件独立成包（2026-12-05 实机 v12 版）===
 FANCTL_DIR="./package/bcyyt/luci-app-fanctl"
 mkdir -p "$FANCTL_DIR/files"
