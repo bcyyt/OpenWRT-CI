@@ -6,6 +6,12 @@ set -euo pipefail
 
 RUST_FEED="$PWD/feeds/packages/lang/rust"
 RUST_MAKEFILE="$RUST_FEED/Makefile"
+# 上游 packages master 已整体移除 rust(2026-01-01): feed 目录不存在时直接跳过,
+# 我们唯一带 rust/host 依赖的 quickfile 未在 Config 启用, 无实际影响
+if [ ! -f "$RUST_MAKEFILE" ]; then
+	echo "rust feed removed upstream, skipping rust toolchain prep"
+	exit 0
+fi
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPORT_DIR="${GITHUB_WORKSPACE:-$PWD}/build-reports"
 mkdir -p "$REPORT_DIR"
