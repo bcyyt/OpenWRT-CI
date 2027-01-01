@@ -578,8 +578,11 @@ if [[ "${WRT_TARGET^^}" == *"QUALCOMMAX"* ]]; then
 fi
 
 #dae eBPF kernel support stack (kmod-sched-bpf/kmod-xdp-sockets-diag/kmod-veth + BTF)
-#2026-11-19: 按源码树实际内核版本自适应（VIKINGYFY@owrt=6.18 / chasey-dev@25.12=6.12，daede 需 BTF）
-KCF=$(ls -1 target/linux/mediatek/filogic/config-6.* 2>/dev/null | sort -V | tail -1)
+#2026-01-01: KCF 自适应——IPQ95XX(owrt/qualcommbe) 与 MTK(mediatek/filogic) 两条线
+#内核配置都要写入; 此前只写 mediatek, owrt 线靠 daed 包依赖链间接拉 XDP_SOCKETS=y,
+#包移除后该链断 → owrt 内核缺 XDP sockets → daed eBPF 运行时加载失败
+KCF=$(ls -1 target/linux/qualcommbe/config-6.* 2>/dev/null | sort -V | tail -1)
+[ -n "$KCF" ] || KCF=$(ls -1 target/linux/mediatek/filogic/config-6.* 2>/dev/null | sort -V | tail -1)
 KCF=${KCF:-target/linux/mediatek/filogic/config-6.18}
 if ! grep -q "^CONFIG_BPF_SYSCALL=y" $KCF 2>/dev/null; then
 cat >> $KCF <<'BPFEO'
