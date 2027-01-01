@@ -206,11 +206,14 @@ jobs:
           cd ./wrt/
 
           ./scripts/feeds update -a
-          #=== feeds 锁已移除(2026-01-01): 2026-12-23 曾临时锁 packages 54a8cd9f
-          #(防 rust 工具链移除断链, owrt 树当时仍含 rust 系包)与 luci b014e84
-          #(防 12-22 interfaces/wireless 大改)。经上游核查: owrt 树 rust 包已清理,
-          #锁后 175/221 个提交均为应用层更新与 luci-base 增量小改, 大改未入 master;
-          #router-tool 003/004 补丁每构建从仓库刷新, 与 feed 版本解耦 → 恢复跟随 master ===
+          #=== feeds 双解锁(2026-01-01): packages/luci 锁已移除, 跟 master。
+          #解锁后 Kconfig 全量解析引爆三颗上游潜伏环, 已分别修复:
+          # ① video feed qt5/qt6 Config.in choice 自循环(上游 2026-04 起固有)→
+          #    下方直接移除(我们不用 GUI 框架)
+          # ② kenzo/openwrt-daede 树 daed select KERNEL_XDP_SOCKETS ↔
+          #    luci-app-daede 依赖成环 → Packages.sh clone 后 sed 改普通依赖
+          # ③ nikki 仓 mihomo alpha↔meta 成环 → Packages.sh clone 后移除双变体
+          rm -rf ./feeds/video/frameworks/qt5 ./feeds/video/frameworks/qt6
           ./scripts/feeds install -a
 
       - name: Custom Packages

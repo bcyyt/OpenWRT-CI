@@ -138,6 +138,9 @@ UPDATE_PACKAGE "shadcn" "eamonxg/luci-theme-shadcn" "main"
 
 UPDATE_PACKAGE "momo" "nikkinikki-org/OpenWrt-momo" "main"
 UPDATE_PACKAGE "nikki" "nikkinikki-org/OpenWrt-nikki" "main"
+# nikki 仓 mihomo alpha↔meta Kconfig 环修复(2026-01-01): 两变体互斥却成环,
+# 我们代理走 daede, mihomo 未启用 → 移除双变体目录
+rm -rf ./package/OpenWrt-nikki/mihomo-alpha ./package/OpenWrt-nikki/mihomo-meta 2>/dev/null || true
 UPDATE_PACKAGE "openclash" "vernesong/OpenClash" "dev" "pkg"
 UPDATE_PACKAGE "passwall" "Openwrt-Passwall/openwrt-passwall" "main" "pkg"
 UPDATE_PACKAGE "passwall2" "Openwrt-Passwall/openwrt-passwall2" "main" "pkg"
@@ -153,6 +156,10 @@ if [[ "$WRT_CONFIG" == MEDIATEK-S20P-* || "$WRT_CONFIG" == MEDIATEK-WIFI-* || "$
         git clone -q https://github.com/kenzok8/openwrt-daede.git ./package/openwrt-daede
         rm -rf ./package/openwrt-daede/.git
         sed -i 's|golang/host|golang1.27/host|' ./package/openwrt-daede/daed/Makefile
+        # daed XDP select 环修复(2026-01-01): +@KERNEL_XDP_SOCKETS 是 select,
+        # 与 luci-app-daede 的 KERNEL_XDP_SOCKETS 依赖成 Kconfig 环(解锁 packages
+        # 后引爆) → 改普通依赖, kmod 依赖语义不变
+        sed -i 's|+@KERNEL_XDP_SOCKETS \\||+KERNEL_XDP_SOCKETS \\|' ./package/openwrt-daede/daed/Makefile
         echo "daede main(2026.11.21+滚动, IPQ95XX 扩展) + golang1.27 applied"
 fi
 
