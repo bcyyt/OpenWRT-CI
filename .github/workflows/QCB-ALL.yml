@@ -32,27 +32,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        #SBE1V1K 全主题合并线（2026-12-06 由 QCB-CARBON/ARGON/FWX 三线并回）:
-        #carbon/argon/vantage 三主题 × WIFI 全量/纯有线 双腿 + FWX 单配
-        #(fanchmwrt 企业防火墙全家桶, WRT_FWX 开关按 CONFIG 自动判定)
-        #缓存键 wrt-SOURCE-BRANCH-TARGET-HASH 与主题无关, 七腿共享无冲突
-        CONFIG: [IPQ95XX, IPQ95XX-WIFI-NO, IPQ95XX-FWX]
-        THEME: [carbon, argon, vantage, fanchmwrt]
+        #SBE1V1K 主题线（2026-01-01 起删 FWX 与 argon 两线）:
+        #carbon/vantage 两主题 × WIFI 全量/纯有线 双腿, 五腿
+        #FWX(fanchmwrt 企业防火墙全家桶)与 argon 线不再编译
+        CONFIG: [IPQ95XX, IPQ95XX-WIFI-NO]
+        THEME: [carbon, vantage]
         SOURCE: [VIKINGYFY/immortalwrt]
         BRANCH: [owrt]
-        exclude:
-          #FWX 配置腿只保留 fanchmwrt 主题（全家桶由 FWX.sh 注入）
-          - CONFIG: IPQ95XX-FWX
-            THEME: carbon
-          - CONFIG: IPQ95XX-FWX
-            THEME: argon
-          - CONFIG: IPQ95XX-FWX
-            THEME: vantage
-          #fanchmwrt 主题只属于 FWX 腿
-          - CONFIG: IPQ95XX
-            THEME: fanchmwrt
-          - CONFIG: IPQ95XX-WIFI-NO
-            THEME: fanchmwrt
 
     #调用公用编译核心WRT-CORE.yml
     uses: ./.github/workflows/WRT-CORE.yml
